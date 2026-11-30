@@ -11,7 +11,11 @@ using NitroHub.Service;
 
 if (args.Contains("--sense-hook", StringComparer.OrdinalIgnoreCase))
 {
-    SenseKeyHook.Run();
+    string? launchPath = null;
+    var idx = Array.FindIndex(args, a => a.Equals("--launch-app", StringComparison.OrdinalIgnoreCase));
+    if (idx >= 0 && idx + 1 < args.Length)
+        launchPath = args[idx + 1];
+    SenseKeyHook.Run(launchPath);
     return;
 }
 

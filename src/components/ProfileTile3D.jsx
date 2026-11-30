@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, Trash2, Gamepad2, Monitor, MoreVertical, FolderOpen, Check } from 'lucide-react';
+import { Settings, Trash2, Gamepad2, Monitor, MoreVertical, FolderOpen, Check, Play, Pencil, Link2, ImagePlus, X } from 'lucide-react';
 import FilledSlider from './FilledSlider';
 import ThemedSelect from './ThemedSelect';
 import iconSteam from '../assets/launchers/steam.svg';
@@ -87,6 +87,65 @@ const ProfileTile3D = ({
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovering: false });
   const [coverIdx, setCoverIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isEditingCover, setIsEditingCover] = useState(false);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [coverUrlInput, setCoverUrlInput] = useState('');
+
+  useEffect(() => {
+    setCoverIdx(0);
+  }, [rule.coverUrl, rule.fallbackCoverUrl]);
+
+  const canLaunch = Boolean(
+    rule.steamAppId
+    || rule.epicAppName
+    || rule.xboxAumid
+    || rule.riotProduct
+    || rule.bnetProductCode
+    || rule.ubisoftGameId
+    || rule.gogGameId
+    || String(rule.launcher || '').toLowerCase() !== 'app'
+    || rule.exePath
+  );
+
+  const handleLaunchGame = async (e) => {
+    e?.stopPropagation?.();
+    setMenuOpen(false);
+    if (!canLaunch) return;
+    await window.electron?.invoke('launch-game', {
+      exePath: rule.exePath,
+      launcher: rule.launcher,
+      steamAppId: rule.steamAppId,
+      epicAppName: rule.epicAppName,
+      xboxAumid: rule.xboxAumid,
+      riotProduct: rule.riotProduct,
+      riotPatchline: rule.riotPatchline,
+      bnetProductCode: rule.bnetProductCode,
+      ubisoftGameId: rule.ubisoftGameId,
+      gogGameId: rule.gogGameId,
+      name: rule.name,
+    }).catch(() => {});
+  };
+
+  const handlePickLocalCover = async (e) => {
+    e.stopPropagation();
+    const res = await window.electron?.invoke('pick-cover-image').catch(() => null);
+    if (res?.ok && res.dataUrl) {
+      onUpdate({ coverUrl: res.dataUrl });
+      setIsEditingCover(false);
+      setShowUrlInput(false);
+    }
+  };
+
+  const handleApplyUrlCover = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = coverUrlInput.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\/|^data:image\//i.test(trimmed)) return;
+    onUpdate({ coverUrl: trimmed });
+    setIsEditingCover(false);
+    setShowUrlInput(false);
+  };
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -126,7 +185,6 @@ const ProfileTile3D = ({
   const coverSrc = coverCandidates[coverIdx] || null;
   const iconSrc = rule.iconDataUrl || null;
   const launcherName = rule.launcher || 'App';
-  const addedFromLabel = launcherName.toLowerCase() === 'app' ? 'Added from .exe' : `Added from ${launcherName}`;
 
   return (
     <div
@@ -145,13 +203,11 @@ const ProfileTile3D = ({
             ? 'border-emerald-400/75 shadow-[0_0_26px_rgba(52,211,153,0.22)]'
             : rule.enabled
               ? 'border-white/15 hover:border-[rgba(var(--accent-rgb),0.6)]'
-              : 'border-white/10 opacity-75'
+              : 'border-white/10 hover:border-white/25'
       }`}
       style={{
         transform: `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) translateZ(${tilt.hovering ? '6px' : '0px'})`,
         transition: tilt.hovering ? 'transform 80ms ease-out, border-color 180ms ease, box-shadow 180ms ease' : 'transform 300ms cubic-bezier(0.22,1,0.36,1), border-color 180ms ease, box-shadow 180ms ease',
-        transformStyle: 'preserve-3d',
-        backfaceVisibility: 'hidden',
         outline: '1px solid transparent',
         willChange: 'transform',
       }}
@@ -220,12 +276,10 @@ const ProfileTile3D = ({
               <Check size={14} />
             </button>
           ) : (
-            <div ref={menuRef} className="relative flex items-center gap-1.5 bg-black/75 backdrop-blur-md px-2 py-1 rounded-full border border-white/15">
-              <TogglePill checked={Boolean(rule.enabled)} onChange={(val) => onUpdate({ enabled: val })} />
+            <div ref={menuRef} className="relative flex items-center bg-black/75 backdrop-blur-md p-1.5 rounded-full border border-white/15">
               <button
                 type="button"
                 title="More options"
-                onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   setMenuOpen(v => !v);
@@ -237,9 +291,32 @@ const ProfileTile3D = ({
 
               {menuOpen && (
                 <div
-                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
                   className="absolute right-0 top-full mt-1.5 w-48 z-50 rounded-xl bg-[#070b12] border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.9)] py-1.5"
                 >
+                  <button
+                    type="button"
+                    disabled={!canLaunch}
+                    onClick={handleLaunchGame}
+                    className="w-full text-left px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-200 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 transition-colors"
+                  >
+                    <Play size={14} className="shrink-0" />
+                    <span>Launch Game</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuOpen(false);
+                      setIsEditingCover(true);
+                      setShowUrlInput(false);
+                      setCoverUrlInput(rule.coverUrl && !rule.coverUrl.startsWith('data:') ? rule.coverUrl : '');
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white flex items-center gap-2 transition-colors"
+                  >
+                    <Pencil size={14} className="shrink-0" />
+                    <span>Edit Cover</span>
+                  </button>
                   <button
                     type="button"
                     disabled={!rule.exePath}
@@ -273,7 +350,76 @@ const ProfileTile3D = ({
           )}
         </div>
 
-        {/* Bottom overlay: Game icon + Title + Running pill */}
+        {/* Custom Cover Edit Overlay */}
+        {isEditingCover && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-40 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4"
+          >
+            <div className="w-full flex items-center justify-between">
+              <span className="text-xs font-bold text-white tracking-wide">Custom Cover Image</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsEditingCover(false);
+                  setShowUrlInput(false);
+                }}
+                className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors"
+                title="Close"
+              >
+                <X size={13} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 w-full">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowUrlInput(v => !v);
+                }}
+                className={`flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  showUrlInput
+                    ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white'
+                    : 'bg-white/10 border-white/20 text-slate-200 hover:border-[var(--accent)] hover:text-white'
+                }`}
+              >
+                <Link2 size={13} />
+                <span>Image URL</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePickLocalCover}
+                className="flex-1 py-2 px-2.5 rounded-lg border border-white/20 bg-white/10 hover:border-[var(--accent)] text-xs font-semibold text-slate-200 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <ImagePlus size={13} />
+                <span>Local File</span>
+              </button>
+            </div>
+
+            {showUrlInput && (
+              <form onSubmit={handleApplyUrlCover} className="w-full flex items-center gap-1.5">
+                <input
+                  type="url"
+                  value={coverUrlInput}
+                  onChange={(e) => setCoverUrlInput(e.target.value)}
+                  placeholder="https://..."
+                  autoFocus
+                  className="flex-1 min-w-0 bg-black/80 border border-white/20 focus:border-[var(--accent)] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold hover:brightness-110 transition-all shrink-0"
+                >
+                  Apply
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* Bottom overlay: Game icon + Title + Running pill + Launch button */}
         <div className="absolute bottom-3 inset-x-3 flex items-end gap-2.5">
           {coverSrc && iconSrc && (
             <img
@@ -292,37 +438,73 @@ const ProfileTile3D = ({
               )}
             </div>
           </div>
+          {canLaunch && !selectionMode && (
+            <button
+              type="button"
+              onClick={handleLaunchGame}
+              title={String(rule.launcher || '').toLowerCase() === 'steam' || rule.steamAppId ? 'Launch via Steam' : 'Launch Game'}
+              className="w-8 h-8 rounded-full bg-[var(--accent)] hover:brightness-110 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.65)] transition-all shrink-0"
+            >
+              <Play size={13} className="fill-current ml-0.5" />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Controls Body */}
-      <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-        {/* Game Origin Description with Original Launcher Icon */}
-        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/10">
-          <LauncherIcon launcher={launcherName} sizeClass="w-4 h-4" />
-          <span className="text-xs font-semibold text-slate-200 truncate">{addedFromLabel}</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <div>
-            <label className="text-xs font-bold text-slate-300 tracking-wide block mb-1">System Mode</label>
-            <ThemedSelect
-              value={rule.operatingMode || 'Performance'}
-              options={supportedModes}
-              onChange={(val) => onUpdate({ operatingMode: val })}
+      <div className="relative z-20 p-4 space-y-3 flex-1 flex flex-col justify-between">
+        {/* Enable Profile button (replaces launcher name box) */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onUpdate({ enabled: !rule.enabled });
+          }}
+          className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${
+            rule.enabled
+              ? 'bg-[rgba(var(--accent-rgb),0.14)] border-[var(--accent)] text-white'
+              : 'bg-white/[0.03] border-white/15 text-slate-300 hover:border-white/30 hover:text-white'
+          }`}
+        >
+          <span>Enable Profile</span>
+          <span
+            className={`w-9 h-5 rounded-full relative transition-all border inline-block shrink-0 ${
+              rule.enabled ? 'border-[var(--accent)]' : 'border-white/25 bg-black/70'
+            }`}
+            style={{
+              backgroundColor: rule.enabled ? 'var(--accent)' : undefined,
+              boxShadow: rule.enabled ? '0 0 10px rgba(var(--accent-rgb), 0.4)' : 'none',
+            }}
+          >
+            <span
+              className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white transition-transform ${
+                rule.enabled ? 'left-[17px]' : 'left-0.5'
+              }`}
             />
-          </div>
-          <div>
-            <label className="text-xs font-bold text-slate-300 tracking-wide block mb-1">Fan Mode</label>
-            <ThemedSelect
-              value={fanMode}
-              options={['Auto', 'Max', 'Custom']}
-              onChange={(val) => onUpdate({ fanMode: val })}
-            />
-          </div>
-        </div>
+          </span>
+        </button>
 
-        <div className={`pt-2.5 border-t border-white/10 space-y-2.5 transition-opacity ${fanMode === 'Custom' ? '' : 'opacity-40 pointer-events-none select-none'}`}>
+        <div className={`space-y-3 flex-1 flex flex-col justify-between transition-opacity ${rule.enabled ? '' : 'opacity-40 pointer-events-none select-none'}`}>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-xs font-bold text-slate-300 tracking-wide block mb-1">System Mode</label>
+              <ThemedSelect
+                value={rule.operatingMode || 'Performance'}
+                options={supportedModes}
+                onChange={(val) => onUpdate({ operatingMode: val })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-300 tracking-wide block mb-1">Fan Mode</label>
+              <ThemedSelect
+                value={fanMode}
+                options={['Auto', 'Max', 'Custom']}
+                onChange={(val) => onUpdate({ fanMode: val })}
+              />
+            </div>
+          </div>
+
+          <div className={`pt-2.5 border-t border-white/10 space-y-2.5 transition-opacity ${fanMode === 'Custom' ? '' : 'opacity-40 pointer-events-none select-none'}`}>
           <div className="grid grid-cols-2 gap-3">
             {[
               { id: 'Cpu', label: 'CPU Fan', pct: cpuPct, useCurve: cpuUseCurve },
@@ -395,6 +577,7 @@ const ProfileTile3D = ({
               <Settings size={13} /> Curve Editor
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

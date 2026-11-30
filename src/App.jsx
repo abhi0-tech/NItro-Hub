@@ -1775,6 +1775,14 @@ const App = () => {
         exePath: item.exePath || null,
         name: item.name || item.exe.replace(/\.exe$/i, ''),
         launcher: item.launcher || 'App',
+        steamAppId: item.steamAppId || (String(item.id || '').startsWith('steam-') ? String(item.id).slice(6) : null),
+        epicAppName: item.epicAppName || null,
+        xboxAumid: item.xboxAumid || null,
+        riotProduct: item.riotProduct || null,
+        riotPatchline: item.riotPatchline || null,
+        bnetProductCode: item.bnetProductCode || null,
+        ubisoftGameId: item.ubisoftGameId || null,
+        gogGameId: item.gogGameId || null,
         iconDataUrl: item.iconDataUrl || null,
         coverUrl: item.coverUrl || null,
         fallbackCoverUrl: item.fallbackCoverUrl || null,
@@ -1798,7 +1806,7 @@ const App = () => {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
-                <Zap size={16} style={{ color: 'var(--accent)' }} /> Game Profiles
+                <Zap size={16} style={{ color: 'var(--accent)' }} /> Profile
               </h3>
               <p className="text-xs font-medium text-slate-300 mt-1">
                 Automatically apply System Mode, Fan Speeds, or Custom Curves when a game launches, and update live while playing.
@@ -1944,6 +1952,14 @@ const App = () => {
                             exePath: g.exePath || null,
                             name: g.name,
                             launcher: g.launcher || 'App',
+                            steamAppId: g.steamAppId || (String(g.id || '').startsWith('steam-') ? String(g.id).slice(6) : null),
+                            epicAppName: g.epicAppName || null,
+                            xboxAumid: g.xboxAumid || null,
+                            riotProduct: g.riotProduct || null,
+                            riotPatchline: g.riotPatchline || null,
+                            bnetProductCode: g.bnetProductCode || null,
+                            ubisoftGameId: g.ubisoftGameId || null,
+                            gogGameId: g.gogGameId || null,
                             iconDataUrl: g.iconDataUrl || null,
                             coverUrl: g.coverUrl || null,
                             fallbackCoverUrl: g.fallbackCoverUrl || null,
@@ -3230,7 +3246,7 @@ const App = () => {
           {[
             { id: 'home', label: 'Home' },
             { id: 'scenario', label: 'Scenario' },
-            { id: 'profiles', label: 'Profiles' },
+            { id: 'profiles', label: 'Profile' },
             { id: 'personal', label: 'Lighting' },
             { id: 'powerboot', label: 'Power & boot' },
             { id: 'monitoring', label: 'Monitoring' },

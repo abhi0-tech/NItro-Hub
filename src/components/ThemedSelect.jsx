@@ -17,16 +17,16 @@ const ThemedSelect = ({ value, options, onChange, formatOption }) => {
   const display = formatOption ? formatOption(value) : value;
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className={`relative ${open ? 'z-30' : ''}`} onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
-        className={`w-full flex items-center justify-between gap-2 bg-black/70 border rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white transition-colors ${
-          open ? 'border-[var(--accent)]' : 'border-white/15 hover:border-white/30'
+        className={`w-full flex items-center justify-between gap-2 bg-black/70 border rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer ${
+          open ? 'border-[var(--accent)]' : 'border-white/15 hover:border-white/30 hover:bg-white/5'
         }`}
       >
-        <span className="truncate">{display}</span>
-        <ChevronDown size={13} className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <span className="truncate pointer-events-none">{display}</span>
+        <ChevronDown size={13} className={`shrink-0 text-slate-400 transition-transform pointer-events-none ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && (

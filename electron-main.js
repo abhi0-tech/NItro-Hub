@@ -6,7 +6,16 @@ import { exec, execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import { ServiceClient } from './main/hardware/service-client.js';
-import { scanInstalledGames, extractExeIcon, fetchCoverArt } from './main/game-scanner.js';
+import {
+  scanInstalledGames,
+  extractExeIcon,
+  fetchCoverArt,
+  fetchGameIcon,
+  findSteamAppIdByGame,
+  findRiotClientPath,
+  findBattleNetPath,
+  findGogGalaxyPath,
+} from './main/game-scanner.js';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -48,7 +57,13 @@ function startSenseKeyHook() {
   const exe = getServiceExePath();
   if (!fs.existsSync(exe)) return;
   try {
-    const proc = spawn(exe, ['--sense-hook'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const appExe = app.isPackaged ? app.getPath('exe') : process.execPath;
+    const proc = spawn(exe, ['--sense-hook', '--launch-app', appExe], {
+      windowsHide: true,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    proc.unref();
     senseHookProc = proc;
     let buf = '';
     proc.stdout.on('data', (chunk) => {
@@ -936,9 +951,48 @@ function syncAppProfileWatcher() {
   }
 }
 
+let artEnrichRunning = false;
+function enrichMissingAppProfileArt() {
+  if (artEnrichRunning) return;
+  const prefs = readPrefs();
+  const list = Array.isArray(prefs.appProfiles) ? prefs.appProfiles : [];
+  if (!list.some(r => r && (!r.iconDataUrl || !r.coverUrl))) return;
+
+  artEnrichRunning = true;
+  (async () => {
+    try {
+      let changed = false;
+      const latestPrefs = readPrefs();
+      const curList = Array.isArray(latestPrefs.appProfiles) ? [...latestPrefs.appProfiles] : [];
+      for (let i = 0; i < curList.length; i++) {
+        const item = curList[i];
+        if (!item || (item.iconDataUrl && item.coverUrl)) continue;
+        const gameTitle = item.name || item.exe.replace(/\.exe$/i, '');
+        let iconDataUrl = item.iconDataUrl || (item.exePath ? await extractExeIcon(item.exePath) : null);
+        if (!iconDataUrl) {
+          iconDataUrl = await fetchGameIcon(gameTitle);
+        }
+        const coverUrl = item.coverUrl || await fetchCoverArt(gameTitle);
+        if (iconDataUrl || coverUrl) {
+          curList[i] = { ...item, ...(iconDataUrl ? { iconDataUrl } : {}), ...(coverUrl ? { coverUrl } : {}) };
+          changed = true;
+        }
+      }
+      if (changed) {
+        writePrefs({ ...readPrefs(), appProfiles: curList });
+        sendToRenderer('nitro:app-profiles-updated', curList);
+      }
+    } finally {
+      artEnrichRunning = false;
+    }
+  })().catch(() => { artEnrichRunning = false; });
+}
+
 ipcMain.handle('get-app-profiles', () => {
   const prefs = readPrefs();
-  return { ok: true, profiles: Array.isArray(prefs.appProfiles) ? prefs.appProfiles : [], activeExe: activeAppRuleExe };
+  const profiles = Array.isArray(prefs.appProfiles) ? prefs.appProfiles : [];
+  enrichMissingAppProfileArt();
+  return { ok: true, profiles, activeExe: activeAppRuleExe };
 });
 
 ipcMain.handle('set-app-profiles', async (_event, profiles) => {
@@ -962,29 +1016,8 @@ ipcMain.handle('set-app-profiles', async (_event, profiles) => {
     }
   }
 
-  // Enrich any rules missing iconDataUrl or coverUrl in background (SteamGrid/Store fallback)
-  const missingArt = clean.filter(r => r && (!r.iconDataUrl || !r.coverUrl));
-  if (missingArt.length > 0) {
-    (async () => {
-      let changed = false;
-      const latestPrefs = readPrefs();
-      const curList = Array.isArray(latestPrefs.appProfiles) ? [...latestPrefs.appProfiles] : [];
-      for (let i = 0; i < curList.length; i++) {
-        const item = curList[i];
-        if (!item || (item.iconDataUrl && item.coverUrl)) continue;
-        const iconDataUrl = item.iconDataUrl || (item.exePath ? await extractExeIcon(item.exePath) : null);
-        const coverUrl = item.coverUrl || await fetchCoverArt(item.name || item.exe.replace(/\.exe$/i, ''));
-        if (iconDataUrl || coverUrl) {
-          curList[i] = { ...item, ...(iconDataUrl ? { iconDataUrl } : {}), ...(coverUrl ? { coverUrl } : {}) };
-          changed = true;
-        }
-      }
-      if (changed) {
-        writePrefs({ ...readPrefs(), appProfiles: curList });
-        sendToRenderer('nitro:app-profiles-updated', curList);
-      }
-    })().catch(() => {});
-  }
+  // Enrich any rules missing iconDataUrl or coverUrl in background (SteamGridDB / Steam Store)
+  enrichMissingAppProfileArt();
 
   return { ok: true, profiles: clean };
 });
@@ -999,7 +1032,8 @@ ipcMain.handle('pick-app-exe', async () => {
   const filePath = res.filePaths[0];
   const exe = path.basename(filePath);
   const name = exe.replace(/\.exe$/i, '');
-  const iconDataUrl = await extractExeIcon(filePath);
+  let iconDataUrl = await extractExeIcon(filePath);
+  if (!iconDataUrl) iconDataUrl = await fetchGameIcon(name);
   const coverUrl = await fetchCoverArt(name);
   return { ok: true, exe, exePath: filePath, name, launcher: 'App', iconDataUrl, coverUrl };
 });
@@ -1012,6 +1046,209 @@ ipcMain.handle('open-file-location', async (_e, filePath) => {
     if (!fs.existsSync(normalized) || !fs.statSync(normalized).isFile()) return { ok: false, error: 'File no longer exists on disk' };
     shell.showItemInFolder(normalized);
     return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('launch-game', async (_e, payload = {}) => {
+  try {
+    const {
+      exePath,
+      launcher,
+      steamAppId,
+      epicAppName,
+      xboxAumid,
+      riotProduct,
+      riotPatchline,
+      bnetProductCode,
+      ubisoftGameId,
+      gogGameId,
+      name,
+    } = payload || {};
+    const l = String(launcher || '').toLowerCase();
+
+    // 1. Steam
+    if (l === 'steam' || Boolean(steamAppId)) {
+      let appId = steamAppId ? String(steamAppId).replace(/\D/g, '') : '';
+      if (!appId) appId = (await findSteamAppIdByGame({ exePath, name })) || '';
+      if (appId) {
+        await shell.openExternal(`steam://rungameid/${appId}`);
+        return { ok: true, method: 'steam', appId };
+      }
+    }
+
+    // 2. Riot Games
+    if (l.includes('riot') || riotProduct) {
+      let prod = riotProduct;
+      let patch = riotPatchline || 'live';
+      if (!prod && name) {
+        const n = String(name).toLowerCase();
+        if (n.includes('valorant')) prod = 'valorant';
+        else if (n.includes('league')) prod = 'league_of_legends';
+        else if (n.includes('runeterra')) prod = 'bacon';
+        else if (n.includes('2xko')) prod = 'lion';
+      }
+      const rcPath = findRiotClientPath();
+      if (rcPath && prod) {
+        const normRc = path.normalize(rcPath);
+        const child = spawn(normRc, [`--launch-product=${prod}`, `--launch-patchline=${patch}`], {
+          cwd: path.dirname(normRc),
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        return { ok: true, method: 'riot', prod };
+      }
+    }
+
+    // 3. Battle.net
+    if (l.includes('battle') || bnetProductCode) {
+      let code = bnetProductCode;
+      if (code) {
+        const up = String(code).toUpperCase();
+        if (up === 'PROMETHEUS') code = 'Pro';
+        else if (up === 'FENRIS') code = 'Fen';
+        else if (up === 'PRO') code = 'Pro';
+      }
+      if (!code && name) {
+        const n = String(name).toLowerCase();
+        if (n.includes('call of duty')) code = 'AUKS';
+        else if (n.includes('overwatch')) code = 'Pro';
+        else if (n.includes('diablo iv')) code = 'Fen';
+        else if (n.includes('diablo iii')) code = 'D3';
+        else if (n.includes('hearthstone')) code = 'WTCG';
+        else if (n.includes('warcraft') && n.includes('world')) code = 'WoW';
+        else if (n.includes('starcraft ii')) code = 'S2';
+        else if (n.includes('heroes')) code = 'Hero';
+      }
+      const bnetExe = await findBattleNetPath();
+      if (bnetExe && code) {
+        const normBnet = path.normalize(bnetExe);
+        const child = spawn(normBnet, [`--exec="launch ${code}"`], {
+          cwd: path.dirname(normBnet),
+          detached: true,
+          stdio: 'ignore',
+          windowsVerbatimArguments: true,
+        });
+        child.unref();
+        return { ok: true, method: 'battlenet', code };
+      }
+      if (code) {
+        await shell.openExternal(`battlenet://${code}`);
+        return { ok: true, method: 'battlenet-uri', code };
+      }
+    }
+
+    // 4. Xbox / Microsoft Store
+    if (l.includes('xbox') || xboxAumid) {
+      let aumid = xboxAumid;
+      if (!aumid && name) {
+        try {
+          const { stdout } = await execAsync(
+            'powershell -NoProfile -NonInteractive -Command "Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress"',
+            { windowsHide: true, timeout: 4000 }
+          );
+          const parsed = stdout ? JSON.parse(stdout.trim()) : [];
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          const target = String(name).trim().toLowerCase();
+          const match = list.find(a => a?.Name && String(a.Name).trim().toLowerCase() === target);
+          if (match?.AppID) aumid = match.AppID;
+        } catch {}
+      }
+      if (aumid) {
+        const child = spawn('explorer.exe', [`shell:AppsFolder\\${aumid}`], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        return { ok: true, method: 'xbox', aumid };
+      }
+    }
+
+    // 5. Epic Games
+    if (l.includes('epic') || epicAppName) {
+      let appName = epicAppName;
+      if (!appName && name) {
+        const manifestDir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
+        if (fs.existsSync(manifestDir)) {
+          try {
+            for (const f of fs.readdirSync(manifestDir)) {
+              if (!f.endsWith('.item')) continue;
+              const data = JSON.parse(fs.readFileSync(path.join(manifestDir, f), 'utf8'));
+              if (data?.DisplayName && String(data.DisplayName).trim().toLowerCase() === String(name).trim().toLowerCase()) {
+                appName = data.AppName;
+                break;
+              }
+            }
+          } catch {}
+        }
+      }
+      if (appName) {
+        await shell.openExternal(`com.epicgames.launcher://apps/${encodeURIComponent(appName)}?action=launch&silent=true`);
+        return { ok: true, method: 'epic', appName };
+      }
+    }
+
+    // 6. Ubisoft Connect
+    if (l.includes('ubisoft') && ubisoftGameId) {
+      await shell.openExternal(`uplay://launch/${ubisoftGameId}/0`);
+      return { ok: true, method: 'ubisoft', ubisoftGameId };
+    }
+
+    // 7. GOG Galaxy
+    if (l.includes('gog') && gogGameId) {
+      const galaxyExe = await findGogGalaxyPath();
+      if (galaxyExe) {
+        const child = spawn(galaxyExe, ['/command=runGame', `/gameId=${gogGameId}`], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+        return { ok: true, method: 'gog', gogGameId };
+      }
+    }
+
+    // 8. Custom .exe / Fallback
+    if (!exePath || typeof exePath !== 'string') {
+      return { ok: false, error: 'No executable path saved for this game' };
+    }
+    const normalized = path.normalize(exePath);
+    if (path.extname(normalized).toLowerCase() !== '.exe') {
+      return { ok: false, error: 'Only .exe files can be launched directly' };
+    }
+    if (!fs.existsSync(normalized) || !fs.statSync(normalized).isFile()) {
+      return { ok: false, error: 'Executable no longer exists on disk' };
+    }
+    const child = spawn(normalized, [], {
+      cwd: path.dirname(normalized),
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+    return { ok: true, method: 'exe' };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('pick-cover-image', async () => {
+  try {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Custom Cover Image',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] }],
+      properties: ['openFile'],
+    });
+    if (res.canceled || !res.filePaths?.[0]) return { ok: false };
+    const filePath = res.filePaths[0];
+    const stat = fs.statSync(filePath);
+    if (stat.size > 10 * 1024 * 1024) {
+      return { ok: false, error: 'Image is larger than 10 MB' };
+    }
+    const ext = path.extname(filePath).toLowerCase().replace('.', '');
+    const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext || 'png'}`;
+    const b64 = fs.readFileSync(filePath).toString('base64');
+    return { ok: true, dataUrl: `data:${mime};base64,${b64}` };
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -1050,6 +1287,9 @@ ipcMain.handle('scan-installed-games', async () => {
       games.map(async (g) => {
         if (!g.coverUrl) {
           g.coverUrl = await fetchCoverArt(g.name);
+        }
+        if (!g.iconDataUrl) {
+          g.iconDataUrl = await fetchGameIcon(g.name);
         }
       })
     );
@@ -1365,7 +1605,8 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   isQuitting = true;
   if (appWatcherTimer) { clearInterval(appWatcherTimer); appWatcherTimer = null; }
-  stopSenseKeyHook();
+  // NOTE: Do NOT stop the sense-hook here — it must survive app exit
+  // so it can re-launch the app when the Nitro Sense key is pressed.
   if (unsubscribeService) unsubscribeService();
   if (tray) { tray.destroy(); tray = null; }
 });

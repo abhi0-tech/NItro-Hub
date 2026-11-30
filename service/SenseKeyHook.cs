@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace NitroHub.Service;
@@ -137,6 +138,7 @@ internal static unsafe partial class SenseKeyHook
     private static nint _hook;
     private static nint _hwnd;
     private static long _lastTriggerTick;
+    private static string? _launchAppPath;
     private static LowLevelKeyboardProc? _hookProc;
     private static WndProcDelegate? _wndProc;
 
@@ -145,15 +147,34 @@ internal static unsafe partial class SenseKeyHook
     private static void EmitSenseKey()
     {
         var now = Environment.TickCount64;
-        if (now - _lastTriggerTick < 350)
+        if (now - _lastTriggerTick < 600)
             return;
         _lastTriggerTick = now;
-        Console.Out.WriteLine("SENSE_KEY");
-        Console.Out.Flush();
+
+        if (!string.IsNullOrWhiteSpace(_launchAppPath) && File.Exists(_launchAppPath))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(_launchAppPath) { UseShellExecute = true });
+            }
+            catch
+            {
+            }
+        }
+
+        try
+        {
+            Console.Out.WriteLine("SENSE_KEY");
+            Console.Out.Flush();
+        }
+        catch
+        {
+        }
     }
 
-    public static void Run()
+    public static void Run(string? launchAppPath = null)
     {
+        _launchAppPath = string.IsNullOrWhiteSpace(launchAppPath) ? null : launchAppPath;
         var hMod = GetModuleHandleW(0);
 
         // 1. Register Raw Input keyboard sink (catches VK=0xFF / MAKE=0x75 FLAGS=0x02 when WH_KEYBOARD_LL ignores it)
