@@ -18,6 +18,8 @@ public sealed partial class HubEngine
     private readonly Queue<(DateTime Time, string Note)> _recentSensorNotes = new();
     private IFirmwareEvents? _events;
 
+    public event EventHandler? SenseKeyPressed;
+
     public Task<string> GetDiagnosticsAsync(CancellationToken cancellationToken = default) => Task.Run(() =>
     {
         var text = new StringBuilder();
@@ -94,6 +96,8 @@ public sealed partial class HubEngine
             _controller?.OnDustDefenderEvent(dustDefender);
         if (firmwareEvent.ModeKeyPressed)
             ObserveWork(OnModeKeyAsync(), "mode key");
+        if (firmwareEvent.Kind == FirmwareEventKind.ModeKey && firmwareEvent.Value is 1 or 2 or 3)
+            SenseKeyPressed?.Invoke(this, EventArgs.Empty);
         if (firmwareEvent.Kind == FirmwareEventKind.BatteryBoost)
             _controller?.OnBatteryBoostEvent();
         _powerService?.OnFirmwareEvent(firmwareEvent);

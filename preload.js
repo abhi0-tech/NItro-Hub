@@ -44,12 +44,17 @@ contextBridge.exposeInMainWorld('electron', {
   },
   onRequestClose: (cb) => subscribe('nitro:request-close', cb),
   onAppUpdate: (cb) => subscribe('nitro:app-update', cb),
+  onActiveAppProfile: (cb) => subscribe('nitro:active-app-profile', cb),
+  onAppProfilesUpdated: (cb) => subscribe('nitro:app-profiles-updated', cb),
   invoke: (channel, data) => {
     const validChannels = new Set([
       'check-windows-updates', 'check-app-update', 'hackbgrt-status', 'hackbgrt-apply',
       'install-hackbgrt', 'hackbgrt-check-update', 'get-system-specs',
       'get-auto-start', 'set-auto-start',
       'get-sense-key-override', 'set-sense-key-override',
+      'get-refresh-rate-config', 'set-refresh-rate-config',
+      'get-cpu-boost-config', 'set-cpu-boost-config',
+      'get-app-profiles', 'set-app-profiles', 'pick-app-exe', 'list-running-apps', 'scan-installed-games', 'open-file-location',
     ]);
     if (!validChannels.has(channel)) return Promise.reject(new Error('Unsupported IPC request'));
     return ipcRenderer.invoke(channel, data);

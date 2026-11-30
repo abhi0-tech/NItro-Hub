@@ -94,6 +94,8 @@ export class ServiceClient {
               handlers.onRebuilt?.(msg.data);
             } else if (msg.event === 'settings' && msg.data) {
               handlers.onSettings?.(msg.data);
+            } else if (msg.event === 'sense-key') {
+              handlers.onSenseKey?.(msg.data);
             }
           } catch {
             // ignore malformed line

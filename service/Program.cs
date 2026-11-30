@@ -9,6 +9,12 @@ using NitroHub.Service;
 // NitroHubService: hosts NitroHub.Core's HubEngine as LocalSystem and serves Nitro Hub
 // over loopback TCP (127.0.0.1:47631). Registered and started by the NSIS installer.
 
+if (args.Contains("--sense-hook", StringComparer.OrdinalIgnoreCase))
+{
+    SenseKeyHook.Run();
+    return;
+}
+
 try
 {
     SettingsPaths.SecureMachineDirectory();

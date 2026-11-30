@@ -22,8 +22,9 @@ public sealed class WindowsProcessorPowerPlans : IProcessorPowerPlans
 public sealed class ProcessorPowerLimit(IProcessorPowerPlans plans, Guid? previousScheme, Func<Guid?, bool> savePrevious)
 {
     public const int MinimumPercent = 5;
+    public const int ThermalThrottlePercent = 95;
     public static readonly Guid SchemeId = new("6eae192d-02a0-4d44-91ee-cc0000000004");
-    private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxReadingGap = TimeSpan.FromSeconds(6);
 
     private readonly object gate = new();
@@ -43,7 +44,7 @@ public sealed class ProcessorPowerLimit(IProcessorPowerPlans plans, Guid? previo
         if (temperature >= 100)
             overheating = true;
 
-        if (overheating && temperature is > 0 and <= 90)
+        if (overheating && temperature is > 0 and <= 93)
         {
             if (coolSince is null || lastReading is not { } last || time < last || time - last > MaxReadingGap)
                 coolSince = time;

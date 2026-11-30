@@ -415,7 +415,9 @@ public sealed partial class HubEngine : IHubService, IDisposable
                 telemetry with { ControlConfirmed = false, PowerSchemeError = "Ограничение процессора недоступно." };
 
         var overheating = limit.Observe(telemetry.CpuTemperature, telemetry.Timestamp);
-        var percent = overheating ? ProcessorPowerLimit.MinimumPercent : personalLimit;
+        var percent = overheating
+            ? (personalLimit is { } pl ? Math.Min(pl, ProcessorPowerLimit.ThermalThrottlePercent) : ProcessorPowerLimit.ThermalThrottlePercent)
+            : personalLimit;
         var hasLease = limit.HasLease;
         if (percent is null && !hasLease)
             return ApplyModePowerScheme(telemetry, profile);

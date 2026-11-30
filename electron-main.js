@@ -1,11 +1,12 @@
-import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, Notification } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, Notification, dialog } from 'electron';
 import path from 'path';
 import os from 'os';
 import { fileURLToPath } from 'url';
-import { exec, execFile } from 'child_process';
+import { exec, execFile, spawn } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import { ServiceClient } from './main/hardware/service-client.js';
+import { scanInstalledGames, extractExeIcon, fetchCoverArt } from './main/game-scanner.js';
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -23,7 +24,56 @@ let lastGpuPollAt = 0;
 let latestSnapshot = null;
 let latestOperatingMode = 'Balanced';
 let startupModeApplied = false;
+let senseHookProc = null;
+let lastOnAcPower = null;
+let activeAppRuleExe = null;
+let savedPreAppProfile = null;
+let appWatcherTimer = null;
 const debugLogs = [];
+
+function getServiceExePath() {
+  return app.isPackaged
+    ? path.join(path.dirname(app.getPath('exe')), 'nitro-service', 'NitroHubService.exe')
+    : path.join(__dirname, 'service-publish', 'NitroHubService.exe');
+}
+
+function stopSenseKeyHook() {
+  if (!senseHookProc) return;
+  try { senseHookProc.kill(); } catch {}
+  senseHookProc = null;
+}
+
+function startSenseKeyHook() {
+  if (senseHookProc) return;
+  const exe = getServiceExePath();
+  if (!fs.existsSync(exe)) return;
+  try {
+    const proc = spawn(exe, ['--sense-hook'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    senseHookProc = proc;
+    let buf = '';
+    proc.stdout.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || '';
+      for (const line of lines) {
+        if (line.trim() === 'SENSE_KEY') {
+          showMainWindow();
+        }
+      }
+    });
+    proc.on('exit', () => {
+      if (senseHookProc === proc) senseHookProc = null;
+    });
+    proc.on('error', () => {
+      if (senseHookProc === proc) senseHookProc = null;
+    });
+  } catch {}
+}
+
+function syncSenseKeyHook(enabled) {
+  if (enabled) startSenseKeyHook();
+  else stopSenseKeyHook();
+}
 
 function addDebugLog(level, category, message) {
   const now = new Date();
@@ -194,6 +244,10 @@ function startServiceSubscription() {
         latestOperatingMode = telemetry.operatingMode;
         updateTrayMenu();
       }
+      if (typeof telemetry?.onAcPower === 'boolean' && telemetry.onAcPower !== lastOnAcPower) {
+        lastOnAcPower = telemetry.onAcPower;
+        handlePowerSourceRefreshRate(telemetry.onAcPower).catch(() => {});
+      }
       const host = getHostMetrics();
       sendToRenderer('nitro:telemetry', {
         ...telemetry,
@@ -221,6 +275,9 @@ function startServiceSubscription() {
         }
       }
       sendToRenderer('nitro:settings', settings);
+    },
+    onSenseKey: () => {
+      if (readPrefs().senseKeyOverride) showMainWindow();
     },
   });
 }
@@ -353,6 +410,9 @@ function createTray() {
 function createWindow() {
   try { os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ensureDefaultAutoStart();
+  if (readPrefs().senseKeyOverride) syncSenseKeyHook(true);
+  if (readPrefs().disableCpuBoost) applyCpuBoostDisabled(true).catch(() => {});
+  syncAppProfileWatcher();
   const win = new BrowserWindow({
     width: 1280,
     height: 850,
@@ -365,6 +425,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
     },
     autoHideMenuBar: true,
     resizable: true,
@@ -607,18 +668,394 @@ ipcMain.handle('set-auto-start', async (_event, enabled) => {
 });
 
 ipcMain.handle('get-sense-key-override', async () => {
+  const prefEnabled = Boolean(readPrefs().senseKeyOverride);
   try {
-    return await service.getSenseKeyOverride();
+    const res = await service.getSenseKeyOverride();
+    const enabled = Boolean(prefEnabled || res?.enabled);
+    if (enabled) syncSenseKeyHook(true);
+    return { ok: true, enabled };
   } catch (err) {
-    return { ok: false, enabled: false, error: err.message };
+    if (prefEnabled) syncSenseKeyHook(true);
+    return { ok: prefEnabled, enabled: prefEnabled, error: err.message };
   }
 });
 
 ipcMain.handle('set-sense-key-override', async (_event, enabled) => {
+  const next = Boolean(enabled);
+  const prefs = readPrefs();
+  writePrefs({ ...prefs, senseKeyOverride: next });
+  syncSenseKeyHook(next);
   try {
-    return await service.setSenseKeyOverride(Boolean(enabled), app.getPath('exe'));
+    await service.setSenseKeyOverride(next, app.getPath('exe'));
+    return { ok: true, enabled: next };
+  } catch (err) {
+    return { ok: true, enabled: next, error: err.message };
+  }
+});
+
+const DISPLAY_PS_TYPE = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Collections.Generic;
+public static class DisplayHz {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool EnumDisplaySettings(string lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ChangeDisplaySettings(ref DEVMODE lpDevMode, int dwFlags);
+    public static DEVMODE Current() {
+        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) };
+        EnumDisplaySettings(null, -1, ref dm);
+        return dm;
+    }
+    public static int[] Supported() {
+        var cur = Current();
+        var set = new SortedSet<int>();
+        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) };
+        for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) {
+            if (dm.dmPelsWidth == cur.dmPelsWidth && dm.dmPelsHeight == cur.dmPelsHeight &&
+                dm.dmBitsPerPel == cur.dmBitsPerPel && dm.dmDisplayFrequency >= 30) {
+                set.Add(dm.dmDisplayFrequency);
+            }
+        }
+        var arr = new int[set.Count];
+        set.CopyTo(arr);
+        return arr;
+    }
+    public static int SetHz(int hz) {
+        var dm = Current();
+        dm.dmFields = 0x400000;
+        dm.dmDisplayFrequency = hz;
+        return ChangeDisplaySettings(ref dm, 1);
+    }
+}
+"@ -ErrorAction SilentlyContinue
+`;
+
+async function getDisplayRefreshRates() {
+  const script = `${DISPLAY_PS_TYPE}
+$cur = [DisplayHz]::Current().dmDisplayFrequency
+$sup = [DisplayHz]::Supported()
+@{ currentHz = $cur; supportedHz = @($sup) } | ConvertTo-Json -Compress
+`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const { stdout } = await execAsync(
+    `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+    { windowsHide: true, timeout: 8000 }
+  );
+  const parsed = stdout ? JSON.parse(stdout.trim()) : {};
+  const supportedHz = Array.isArray(parsed.supportedHz) ? parsed.supportedHz : (parsed.supportedHz ? [parsed.supportedHz] : []);
+  return { currentHz: parsed.currentHz || null, supportedHz };
+}
+
+async function setDisplayRefreshRate(hz) {
+  const target = parseInt(hz, 10);
+  if (!Number.isFinite(target) || target < 30 || target > 600) return { ok: false };
+  const script = `${DISPLAY_PS_TYPE}
+$rc = [DisplayHz]::SetHz(${target})
+@{ rc = $rc } | ConvertTo-Json -Compress
+`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const { stdout } = await execAsync(
+    `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+    { windowsHide: true, timeout: 8000 }
+  );
+  const parsed = stdout ? JSON.parse(stdout.trim()) : {};
+  return { ok: parsed.rc === 0, rc: parsed.rc };
+}
+
+async function handlePowerSourceRefreshRate(onAc) {
+  const prefs = readPrefs();
+  if (!prefs.autoRefreshOnBattery) return;
+  const { currentHz, supportedHz } = await getDisplayRefreshRates();
+  if (!supportedHz.length) return;
+  if (!onAc) {
+    const targetHz = supportedHz.includes(prefs.batteryRefreshHz) ? prefs.batteryRefreshHz : supportedHz[0];
+    if (currentHz && currentHz !== targetHz) {
+      writePrefs({ ...prefs, acRefreshHz: currentHz, batteryRefreshHz: targetHz });
+      await setDisplayRefreshRate(targetHz);
+    }
+  } else if (prefs.acRefreshHz && supportedHz.includes(prefs.acRefreshHz) && currentHz !== prefs.acRefreshHz) {
+    await setDisplayRefreshRate(prefs.acRefreshHz);
+  }
+}
+
+ipcMain.handle('get-refresh-rate-config', async () => {
+  const prefs = readPrefs();
+  try {
+    const { currentHz, supportedHz } = await getDisplayRefreshRates();
+    return {
+      ok: true,
+      enabled: Boolean(prefs.autoRefreshOnBattery),
+      batteryRefreshHz: prefs.batteryRefreshHz || supportedHz[0] || 60,
+      currentHz,
+      supportedHz,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      enabled: Boolean(prefs.autoRefreshOnBattery),
+      batteryRefreshHz: prefs.batteryRefreshHz || 60,
+      currentHz: null,
+      supportedHz: [],
+      error: err.message,
+    };
+  }
+});
+
+ipcMain.handle('set-refresh-rate-config', async (_event, payload) => {
+  const prefs = readPrefs();
+  const nextEnabled = payload && typeof payload.enabled === 'boolean' ? payload.enabled : Boolean(prefs.autoRefreshOnBattery);
+  const nextHz = payload && Number.isFinite(Number(payload.batteryRefreshHz)) ? Number(payload.batteryRefreshHz) : prefs.batteryRefreshHz;
+  const updated = { ...prefs, autoRefreshOnBattery: nextEnabled, batteryRefreshHz: nextHz };
+  writePrefs(updated);
+  if (typeof lastOnAcPower === 'boolean') {
+    await handlePowerSourceRefreshRate(lastOnAcPower).catch(() => {});
+  }
+  return { ok: true, enabled: nextEnabled, batteryRefreshHz: nextHz };
+});
+
+const SUB_PROCESSOR = '54533251-82be-4824-96c1-47b60b740d00';
+const PERF_BOOST_MODE = 'be337238-0d82-4146-a960-4f3749d470c7';
+
+async function applyCpuBoostDisabled(disabled) {
+  const val = disabled ? '0' : '2';
+  await execFileAsync('powercfg.exe', ['/setacvalueindex', 'SCHEME_CURRENT', SUB_PROCESSOR, PERF_BOOST_MODE, val], { windowsHide: true });
+  await execFileAsync('powercfg.exe', ['/setdcvalueindex', 'SCHEME_CURRENT', SUB_PROCESSOR, PERF_BOOST_MODE, val], { windowsHide: true });
+  await execFileAsync('powercfg.exe', ['/setactive', 'SCHEME_CURRENT'], { windowsHide: true });
+}
+
+ipcMain.handle('get-cpu-boost-config', async () => {
+  const prefs = readPrefs();
+  let currentDisabled = Boolean(prefs.disableCpuBoost);
+  try {
+    const { stdout } = await execFileAsync('powercfg.exe', ['/query', 'SCHEME_CURRENT', SUB_PROCESSOR, PERF_BOOST_MODE], { windowsHide: true });
+    const m = /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(stdout);
+    if (m) currentDisabled = parseInt(m[1], 16) === 0;
+  } catch {}
+  return { ok: true, disabled: currentDisabled };
+});
+
+ipcMain.handle('set-cpu-boost-config', async (_event, disabled) => {
+  const next = Boolean(disabled);
+  const prefs = readPrefs();
+  writePrefs({ ...prefs, disableCpuBoost: next });
+  try {
+    await applyCpuBoostDisabled(next);
+    return { ok: true, disabled: next };
+  } catch (err) {
+    return { ok: false, disabled: next, error: err.message };
+  }
+});
+
+async function getRunningExeSet() {
+  const { stdout } = await execFileAsync('tasklist.exe', ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 4000 });
+  const set = new Set();
+  for (const line of String(stdout).split(/\r?\n/)) {
+    const m = /^"([^"]+)"/.exec(line.trim());
+    if (m && m[1]) set.add(m[1].toLowerCase());
+  }
+  return set;
+}
+
+function buildRuleProfile(rule, base) {
+  return {
+    ...base,
+    operatingMode: rule.operatingMode || base.operatingMode,
+    mode: rule.fanMode || base.mode,
+    manual: rule.manual ? { ...(base.manual || {}), ...rule.manual } : base.manual,
+    curves: rule.curves ? { ...(base.curves || {}), ...rule.curves } : base.curves,
+  };
+}
+
+async function pollAppProfiles() {
+  const prefs = readPrefs();
+  const rules = Array.isArray(prefs.appProfiles) ? prefs.appProfiles.filter(r => r && r.enabled && r.exe) : [];
+  if (rules.length === 0) {
+    if (activeAppRuleExe && savedPreAppProfile) {
+      await service.setProfile(savedPreAppProfile).catch(() => {});
+      activeAppRuleExe = null;
+      savedPreAppProfile = null;
+      sendToRenderer('nitro:active-app-profile', null);
+    }
+    return;
+  }
+  try {
+    const running = await getRunningExeSet();
+    const matched = rules.find(r => running.has(String(r.exe).toLowerCase()));
+    if (matched) {
+      const exeLower = String(matched.exe).toLowerCase();
+      if (activeAppRuleExe !== exeLower) {
+        const curProfile = latestSnapshot?.settings?.profile;
+        if (!activeAppRuleExe && curProfile) {
+          savedPreAppProfile = JSON.parse(JSON.stringify(curProfile));
+        }
+        activeAppRuleExe = exeLower;
+        const base = savedPreAppProfile || curProfile || { mode: 'Auto', operatingMode: 'Balanced' };
+        await service.setProfile(buildRuleProfile(matched, base)).catch(() => {});
+        sendToRenderer('nitro:active-app-profile', { exe: matched.exe, name: matched.name || matched.exe });
+      }
+    } else if (activeAppRuleExe) {
+      const restore = savedPreAppProfile;
+      activeAppRuleExe = null;
+      savedPreAppProfile = null;
+      if (restore) {
+        await service.setProfile(restore).catch(() => {});
+      }
+      sendToRenderer('nitro:active-app-profile', null);
+    }
+  } catch {}
+}
+
+function syncAppProfileWatcher() {
+  const prefs = readPrefs();
+  const hasEnabled = Array.isArray(prefs.appProfiles) && prefs.appProfiles.some(r => r && r.enabled && r.exe);
+  if (hasEnabled && !appWatcherTimer) {
+    appWatcherTimer = setInterval(() => { pollAppProfiles().catch(() => {}); }, 3000);
+    pollAppProfiles().catch(() => {});
+  } else if (!hasEnabled && appWatcherTimer) {
+    clearInterval(appWatcherTimer);
+    appWatcherTimer = null;
+    if (activeAppRuleExe && savedPreAppProfile) {
+      service.setProfile(savedPreAppProfile).catch(() => {});
+      activeAppRuleExe = null;
+      savedPreAppProfile = null;
+      sendToRenderer('nitro:active-app-profile', null);
+    }
+  }
+}
+
+ipcMain.handle('get-app-profiles', () => {
+  const prefs = readPrefs();
+  return { ok: true, profiles: Array.isArray(prefs.appProfiles) ? prefs.appProfiles : [], activeExe: activeAppRuleExe };
+});
+
+ipcMain.handle('set-app-profiles', async (_event, profiles) => {
+  const clean = Array.isArray(profiles) ? profiles.slice(0, 60) : [];
+  const prefs = readPrefs();
+  writePrefs({ ...prefs, appProfiles: clean });
+  syncAppProfileWatcher();
+
+  // Live-apply if the currently active app profile was edited, disabled, or removed
+  if (activeAppRuleExe) {
+    const activeRule = clean.find(r => r && r.enabled && String(r.exe).toLowerCase() === activeAppRuleExe);
+    if (activeRule) {
+      const base = savedPreAppProfile || latestSnapshot?.settings?.profile || { mode: 'Auto', operatingMode: 'Balanced' };
+      await service.setProfile(buildRuleProfile(activeRule, base)).catch(() => {});
+    } else {
+      const restore = savedPreAppProfile;
+      activeAppRuleExe = null;
+      savedPreAppProfile = null;
+      if (restore) await service.setProfile(restore).catch(() => {});
+      sendToRenderer('nitro:active-app-profile', null);
+    }
+  }
+
+  // Enrich any rules missing iconDataUrl or coverUrl in background (SteamGrid/Store fallback)
+  const missingArt = clean.filter(r => r && (!r.iconDataUrl || !r.coverUrl));
+  if (missingArt.length > 0) {
+    (async () => {
+      let changed = false;
+      const latestPrefs = readPrefs();
+      const curList = Array.isArray(latestPrefs.appProfiles) ? [...latestPrefs.appProfiles] : [];
+      for (let i = 0; i < curList.length; i++) {
+        const item = curList[i];
+        if (!item || (item.iconDataUrl && item.coverUrl)) continue;
+        const iconDataUrl = item.iconDataUrl || (item.exePath ? await extractExeIcon(item.exePath) : null);
+        const coverUrl = item.coverUrl || await fetchCoverArt(item.name || item.exe.replace(/\.exe$/i, ''));
+        if (iconDataUrl || coverUrl) {
+          curList[i] = { ...item, ...(iconDataUrl ? { iconDataUrl } : {}), ...(coverUrl ? { coverUrl } : {}) };
+          changed = true;
+        }
+      }
+      if (changed) {
+        writePrefs({ ...readPrefs(), appProfiles: curList });
+        sendToRenderer('nitro:app-profiles-updated', curList);
+      }
+    })().catch(() => {});
+  }
+
+  return { ok: true, profiles: clean };
+});
+
+ipcMain.handle('pick-app-exe', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select Game or Application (.exe)',
+    filters: [{ name: 'Executables', extensions: ['exe'] }],
+    properties: ['openFile'],
+  });
+  if (res.canceled || !res.filePaths?.[0]) return { ok: false };
+  const filePath = res.filePaths[0];
+  const exe = path.basename(filePath);
+  const name = exe.replace(/\.exe$/i, '');
+  const iconDataUrl = await extractExeIcon(filePath);
+  const coverUrl = await fetchCoverArt(name);
+  return { ok: true, exe, exePath: filePath, name, launcher: 'App', iconDataUrl, coverUrl };
+});
+
+ipcMain.handle('open-file-location', async (_e, filePath) => {
+  try {
+    if (!filePath || typeof filePath !== 'string') return { ok: false, error: 'No file path saved for this profile' };
+    const normalized = path.normalize(filePath);
+    if (path.extname(normalized).toLowerCase() !== '.exe') return { ok: false, error: 'Only .exe locations are allowed' };
+    if (!fs.existsSync(normalized) || !fs.statSync(normalized).isFile()) return { ok: false, error: 'File no longer exists on disk' };
+    shell.showItemInFolder(normalized);
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('list-running-apps', async () => {
+  try {
+    const { stdout } = await execAsync(
+      'powershell -NoProfile -NonInteractive -Command "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.ProcessName -ne \'Nitro Hub\' } | Select-Object -Unique ProcessName, MainWindowTitle, Path | ConvertTo-Json -Compress"',
+      { windowsHide: true, timeout: 4000 }
+    );
+    const raw = stdout ? JSON.parse(stdout.trim()) : [];
+    const arr = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const apps = [];
+    for (const a of arr) {
+      const exe = `${a.ProcessName}.exe`;
+      const iconDataUrl = a.Path ? await extractExeIcon(a.Path) : null;
+      apps.push({
+        exe,
+        exePath: a.Path || null,
+        name: a.MainWindowTitle || a.ProcessName,
+        launcher: 'App',
+        iconDataUrl,
+      });
+    }
+    return { ok: true, apps };
+  } catch {
+    return { ok: false, apps: [] };
+  }
+});
+
+ipcMain.handle('scan-installed-games', async () => {
+  try {
+    const games = await scanInstalledGames();
+    await Promise.all(
+      games.map(async (g) => {
+        if (!g.coverUrl) {
+          g.coverUrl = await fetchCoverArt(g.name);
+        }
+      })
+    );
+    return { ok: true, games };
+  } catch (err) {
+    return { ok: false, games: [], error: err.message };
   }
 });
 
@@ -927,6 +1364,8 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (appWatcherTimer) { clearInterval(appWatcherTimer); appWatcherTimer = null; }
+  stopSenseKeyHook();
   if (unsubscribeService) unsubscribeService();
   if (tray) { tray.destroy(); tray = null; }
 });

@@ -182,7 +182,7 @@ const CurveGraphEditorModal = ({ isOpen, onClose, curves, limits, currentCpuTemp
               <button
                 key={fan}
                 onClick={() => { setActiveFan(fan); setSelectedIdx(0); }}
-                className={`px-5 py-2 rounded-xl border text-[11px] font-black tracking-widest transition-all ${
+                className={`px-5 py-2 rounded-xl border text-[11px] font-medium tracking-widest transition-all ${
                   activeFan === fan
                     ? 'text-white border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.15)]'
                     : 'bg-black/40 border-white/10 text-slate-400 hover:border-white/25'
@@ -329,7 +329,7 @@ const CurveGraphEditorModal = ({ isOpen, onClose, curves, limits, currentCpuTemp
               <button
                 onClick={() => removePoint(selectedIdx)}
                 disabled={points.length <= 1}
-                className="flex items-center gap-1 text-[10px] font-black tracking-wider text-red-400 hover:text-red-300 disabled:opacity-30"
+                className="flex items-center gap-1 text-[10px] font-medium tracking-wider text-red-400 hover:text-red-300 disabled:opacity-30"
               >
                 <Trash2 size={13} /> Delete Point
               </button>
@@ -343,12 +343,12 @@ const CurveGraphEditorModal = ({ isOpen, onClose, curves, limits, currentCpuTemp
         <div className="p-5 border-t border-white/10 flex items-center gap-3">
           <button
             onClick={resetAntiThrottle}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 text-slate-300 hover:text-white text-[10px] font-black tracking-widest transition-all border border-white/10"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 text-slate-300 hover:text-white text-[10px] font-medium tracking-widest transition-all border border-white/10"
           >
             <RotateCcw size={14} /> Anti-Throttle Default
           </button>
           <div className="flex-1" />
-          <button onClick={onClose} className="px-5 py-2.5 rounded-xl bg-white/5 text-[10px] font-black tracking-widest text-slate-400 hover:text-white transition-all">
+          <button onClick={onClose} className="px-5 py-2.5 rounded-xl bg-white/5 text-[10px] font-medium tracking-widest text-slate-400 hover:text-white transition-all">
             Discard
           </button>
           <button
@@ -359,7 +359,7 @@ const CurveGraphEditorModal = ({ isOpen, onClose, curves, limits, currentCpuTemp
               });
               onClose();
             }}
-            className="px-7 py-2.5 rounded-xl text-black text-[10px] font-black tracking-widest transition-all hover:brightness-110"
+            className="px-7 py-2.5 rounded-xl text-black text-[10px] font-semibold tracking-widest transition-all hover:brightness-110"
             style={{ backgroundColor: 'var(--accent)', boxShadow: '0 0 24px rgba(var(--accent-rgb), 0.35)' }}
           >
             Apply Curve

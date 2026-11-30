@@ -60,6 +60,7 @@ internal sealed class TcpBridgeServer : IDisposable
         _engine.NoticeRaised += OnNoticeRaised;
         _engine.Rebuilt += OnRebuilt;
         _engine.SettingsChanged += OnSettingsChanged;
+        _engine.SenseKeyPressed += OnSenseKeyPressed;
         _logs.OnLog += OnDebugLog;
     }
 
@@ -535,6 +536,7 @@ internal sealed class TcpBridgeServer : IDisposable
     private void OnNoticeRaised(object? sender, ControlNotice e) => Broadcast("notice", e);
     private void OnRebuilt(object? sender, EngineSnapshot e) => Broadcast("rebuilt", e);
     private void OnSettingsChanged(object? sender, MachineSettings e) => Broadcast("settings", e);
+    private void OnSenseKeyPressed(object? sender, EventArgs e) => Broadcast("sense-key", new { timestamp = DateTimeOffset.UtcNow });
     private void OnDebugLog(DebugLogEntry entry) => Broadcast("log", entry);
 
     public void Dispose()
@@ -543,6 +545,7 @@ internal sealed class TcpBridgeServer : IDisposable
         _engine.NoticeRaised -= OnNoticeRaised;
         _engine.Rebuilt -= OnRebuilt;
         _engine.SettingsChanged -= OnSettingsChanged;
+        _engine.SenseKeyPressed -= OnSenseKeyPressed;
         _logs.OnLog -= OnDebugLog;
         _subscribers.Clear();
     }
