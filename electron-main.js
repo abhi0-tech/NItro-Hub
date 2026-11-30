@@ -522,7 +522,27 @@ ipcMain.handle('nitro:set-power', async (_event, power) => {
 
 ipcMain.handle('nitro:set-gpu-mode', async (_event, mode) => {
   if (!['Hybrid', 'Discrete', 'Automatic'].includes(mode)) throw new Error('Invalid GPU mode');
-  return service.setGpuMode(mode);
+  const res = await service.setGpuMode(mode);
+  if (res?.ok && res?.snapshot) {
+    latestSnapshot = res.snapshot;
+    sendToRenderer('nitro:snapshot-update', res.snapshot);
+  }
+  return res;
+});
+
+ipcMain.handle('restart-pc', async () => {
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: ['Restart Now', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Restart Required',
+    message: 'Restart your PC now to apply the GPU MUX mode change?',
+    detail: 'Make sure any unsaved work is saved before restarting.',
+  });
+  if (response !== 0) return { ok: false, cancelled: true };
+  await execFileAsync('shutdown.exe', ['/r', '/t', '0'], { windowsHide: true });
+  return { ok: true };
 });
 
 ipcMain.handle('nitro:start-dust-defender', async () => service.startDustDefender());

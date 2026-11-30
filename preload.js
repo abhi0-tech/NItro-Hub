@@ -54,7 +54,7 @@ contextBridge.exposeInMainWorld('electron', {
       'get-sense-key-override', 'set-sense-key-override',
       'get-refresh-rate-config', 'set-refresh-rate-config',
       'get-cpu-boost-config', 'set-cpu-boost-config',
-      'get-app-profiles', 'set-app-profiles', 'pick-app-exe', 'list-running-apps', 'scan-installed-games', 'open-file-location', 'launch-game', 'pick-cover-image',
+      'get-app-profiles', 'set-app-profiles', 'pick-app-exe', 'list-running-apps', 'scan-installed-games', 'open-file-location', 'launch-game', 'pick-cover-image', 'restart-pc',
     ]);
     if (!validChannels.has(channel)) return Promise.reject(new Error('Unsupported IPC request'));
     return ipcRenderer.invoke(channel, data);

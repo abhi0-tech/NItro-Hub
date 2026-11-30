@@ -823,6 +823,7 @@ const App = () => {
   // Windows Update & Nitro Hub Update & HackBGRT state
   const [wuStatus, setWuStatus] = useState('idle');
   const [wuResult, setWuResult] = useState(null);
+  const [gpuModeStatus, setGpuModeStatus] = useState({ applying: false, pendingRestartMode: null, error: null });
   const [appUpdate, setAppUpdate] = useState({ checking: false, result: null });
   const [hackbgrtInfo, setHackbgrtInfo] = useState(null);
   const [hackbgrtUpdate, setHackbgrtUpdate] = useState({ checking: false, currentVersion: '2.6.0' });
@@ -2477,27 +2478,84 @@ const App = () => {
               />
             </ToggleWidget>
 
-            <div className="flex items-center justify-between bg-black/40 rounded-xl p-4 border border-white/10">
-              <div>
-                <div className="text-xs font-bold text-white">GPU MUX Mode (Takes effect after reboot)</div>
-                <div className="text-xs font-medium text-slate-300 mt-0.5">
-                  {caps?.gpuModeSwitch ? 'Switch display routing between Hybrid and Discrete GPU' : 'MUX switch not detected on this model'}
+            <div className="bg-black/40 rounded-xl p-4 border border-white/10 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">GPU MUX Mode (Takes effect after reboot)</div>
+                  <div className="text-xs font-medium text-slate-300 mt-0.5">
+                    {caps?.gpuModeSwitch ? 'Switch display routing between Hybrid and Discrete GPU' : 'MUX switch not detected on this model'}
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  {['Hybrid', 'Discrete', ...(caps?.gpuModeAutomatic ? ['Automatic'] : [])].map(m => {
+                    const active = (gpuModeStatus.pendingRestartMode || snapshot?.firmware?.gpuMode) === m;
+                    return (
+                      <button
+                        key={m}
+                        disabled={!caps?.gpuModeSwitch || gpuModeStatus.applying}
+                        onClick={async () => {
+                          setGpuModeStatus({ applying: true, pendingRestartMode: null, error: null });
+                          try {
+                            const res = await window.nitro?.setGpuMode(m);
+                            if (res?.snapshot) setSnapshot(res.snapshot);
+                            const applied = res?.ok && (!res?.appliedMode || res.appliedMode === m);
+                            if (applied) {
+                              setGpuModeStatus({ applying: false, pendingRestartMode: m, error: null });
+                            } else {
+                              setGpuModeStatus({
+                                applying: false,
+                                pendingRestartMode: null,
+                                error: res?.error || `Failed to apply ${m} mode in firmware.`,
+                              });
+                            }
+                          } catch (err) {
+                            setGpuModeStatus({
+                              applying: false,
+                              pendingRestartMode: null,
+                              error: err?.message || `Failed to set GPU mode to ${m}.`,
+                            });
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs border disabled:opacity-40 transition-colors ${
+                          active ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white font-semibold' : 'border-white/10 text-slate-400 font-medium hover:border-white/25 hover:text-white'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="flex gap-1.5">
-                {['Hybrid', 'Discrete', ...(caps?.gpuModeAutomatic ? ['Automatic'] : [])].map(m => (
-                  <button
-                    key={m}
-                    disabled={!caps?.gpuModeSwitch}
-                    onClick={() => window.nitro?.setGpuMode(m)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border disabled:opacity-40 ${
-                      snapshot?.firmware?.gpuMode === m ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white' : 'border-white/10 text-slate-400'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
+
+              {gpuModeStatus.pendingRestartMode && (
+                <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[rgba(var(--accent-rgb),0.12)] border border-[rgba(var(--accent-rgb),0.4)]">
+                  <span className="text-xs font-medium text-white">
+                    GPU mode set to <span className="font-semibold">{gpuModeStatus.pendingRestartMode}</span>. Please restart your PC for it to take effect.
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => window.electron?.invoke('restart-pc').catch(() => {})}
+                      className="px-3 py-1 rounded-md bg-[var(--accent)] text-white text-xs font-semibold hover:brightness-110 transition-all"
+                    >
+                      Restart Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGpuModeStatus(s => ({ ...s, pendingRestartMode: null }))}
+                      className="px-2.5 py-1 rounded-md border border-white/15 bg-white/5 text-slate-300 hover:text-white text-xs font-medium transition-colors"
+                    >
+                      Later
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {gpuModeStatus.error && (
+                <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/35 text-xs font-medium text-red-300">
+                  {gpuModeStatus.error}
+                </div>
+              )}
             </div>
 
             <div className="bg-black/40 rounded-xl border border-white/10 overflow-hidden">

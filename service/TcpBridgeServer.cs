@@ -222,7 +222,10 @@ internal sealed class TcpBridgeServer : IDisposable
                 if (!Enum.TryParse<GpuMode>(modeStr, ignoreCase: true, out var mode))
                     throw new ArgumentException($"Invalid GPU mode: {modeStr}");
                 var ok = await _engine.SetGpuModeAsync(mode, ct).ConfigureAwait(false);
-                return new { ok };
+                var snapshot = await _engine.GetSnapshotAsync(ct).ConfigureAwait(false);
+                if (ok)
+                    Broadcast("rebuilt", snapshot);
+                return new { ok, mode = mode.ToString(), appliedMode = snapshot.Firmware?.GpuMode?.ToString(), snapshot };
             }
 
             case "start-dust-defender":
