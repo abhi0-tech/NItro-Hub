@@ -468,7 +468,7 @@ const ProfileTile3D = ({
         >
           <span>Enable Profile</span>
           <span
-            className={`w-9 h-5 rounded-full relative transition-all border inline-block shrink-0 ${
+            className={`cyber-toggle-track w-9 h-5 rounded-full relative transition-all border inline-block shrink-0 ${
               rule.enabled ? 'border-[var(--accent)]' : 'border-white/25 bg-black/70'
             }`}
             style={{
@@ -477,7 +477,7 @@ const ProfileTile3D = ({
             }}
           >
             <span
-              className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white transition-transform ${
+              className={`cyber-toggle-thumb absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white transition-transform ${
                 rule.enabled ? 'left-[17px]' : 'left-0.5'
               }`}
             />

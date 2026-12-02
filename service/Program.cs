@@ -19,6 +19,12 @@ if (args.Contains("--sense-hook", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+if (args.Contains("--display-hz", StringComparer.OrdinalIgnoreCase))
+{
+    DisplayHzHelper.Run(args);
+    return;
+}
+
 try
 {
     SettingsPaths.SecureMachineDirectory();

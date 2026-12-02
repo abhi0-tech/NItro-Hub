@@ -261,7 +261,7 @@ function startServiceSubscription() {
       }
       if (typeof telemetry?.onAcPower === 'boolean' && telemetry.onAcPower !== lastOnAcPower) {
         lastOnAcPower = telemetry.onAcPower;
-        handlePowerSourceRefreshRate(telemetry.onAcPower).catch(() => {});
+        scheduleRefreshRateOnPowerChange(telemetry.onAcPower);
       }
       const host = getHostMetrics();
       sendToRenderer('nitro:telemetry', {
@@ -301,7 +301,15 @@ function showMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
+  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  app.focus({ steal: true });
   mainWindow.focus();
+  mainWindow.moveTop();
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setAlwaysOnTop(false);
+    }
+  }, 150);
 }
 
 function getAssetOnDisk(filename) {
@@ -425,12 +433,20 @@ function createTray() {
 function createWindow() {
   try { os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ensureDefaultAutoStart();
-  if (readPrefs().senseKeyOverride) syncSenseKeyHook(true);
-  if (readPrefs().disableCpuBoost) applyCpuBoostDisabled(true).catch(() => {});
+  const prefs = readPrefs();
+  if (prefs.senseKeyOverride) syncSenseKeyHook(true);
+  if (prefs.disableCpuBoost) applyCpuBoostDisabled(true).catch(() => {});
   syncAppProfileWatcher();
+
+  const savedBounds = prefs.windowBounds && typeof prefs.windowBounds === 'object' ? prefs.windowBounds : null;
+  const winWidth = Number.isFinite(savedBounds?.width) && savedBounds.width >= 1100 ? savedBounds.width : 1280;
+  const winHeight = Number.isFinite(savedBounds?.height) && savedBounds.height >= 800 ? savedBounds.height : 850;
+  const hasPos = Number.isFinite(savedBounds?.x) && Number.isFinite(savedBounds?.y);
+
   const win = new BrowserWindow({
-    width: 1280,
-    height: 850,
+    width: winWidth,
+    height: winHeight,
+    ...(hasPos ? { x: savedBounds.x, y: savedBounds.y } : {}),
     minWidth: 1100,
     minHeight: 800,
     show: !startedAtLogin,
@@ -455,12 +471,39 @@ function createWindow() {
     if (!allowed) event.preventDefault();
   });
   if (!startedAtLogin) {
-    win.maximize();
+    if (savedBounds?.isMaximized) win.maximize();
     win.show();
   }
   createTray();
 
+  const saveWindowBounds = () => {
+    if (!win || win.isDestroyed()) return;
+    try {
+      const bounds = win.getNormalBounds();
+      writePrefs({
+        ...readPrefs(),
+        windowBounds: {
+          x: bounds.x,
+          y: bounds.y,
+          width: bounds.width,
+          height: bounds.height,
+          isMaximized: win.isMaximized(),
+        },
+      });
+    } catch {}
+  };
+  let boundsTimer = null;
+  const scheduleSaveBounds = () => {
+    if (boundsTimer) clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(saveWindowBounds, 300);
+  };
+  win.on('resize', scheduleSaveBounds);
+  win.on('move', scheduleSaveBounds);
+  win.on('maximize', scheduleSaveBounds);
+  win.on('unmaximize', scheduleSaveBounds);
+
   win.on('close', (e) => {
+    saveWindowBounds();
     if (!isQuitting) {
       e.preventDefault();
       sendToRenderer('nitro:request-close', {});
@@ -728,92 +771,62 @@ ipcMain.handle('set-sense-key-override', async (_event, enabled) => {
   }
 });
 
-const DISPLAY_PS_TYPE = `
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Collections.Generic;
-public static class DisplayHz {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct DEVMODE {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
-        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
-        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
-        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
-        public short dmLogPixels;
-        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
-        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
-    }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern bool EnumDisplaySettings(string lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int ChangeDisplaySettings(ref DEVMODE lpDevMode, int dwFlags);
-    public static DEVMODE Current() {
-        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) };
-        EnumDisplaySettings(null, -1, ref dm);
-        return dm;
-    }
-    public static int[] Supported() {
-        var cur = Current();
-        var set = new SortedSet<int>();
-        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)) };
-        for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) {
-            if (dm.dmPelsWidth == cur.dmPelsWidth && dm.dmPelsHeight == cur.dmPelsHeight &&
-                dm.dmBitsPerPel == cur.dmBitsPerPel && dm.dmDisplayFrequency >= 30) {
-                set.Add(dm.dmDisplayFrequency);
-            }
-        }
-        var arr = new int[set.Count];
-        set.CopyTo(arr);
-        return arr;
-    }
-    public static int SetHz(int hz) {
-        var dm = Current();
-        dm.dmFields = 0x400000;
-        dm.dmDisplayFrequency = hz;
-        return ChangeDisplaySettings(ref dm, 1);
-    }
+let displayTaskQueue = Promise.resolve();
+let refreshRateSettleTimer = null;
+let cachedSupportedHz = null;
+
+function enqueueDisplayTask(fn) {
+  const run = displayTaskQueue.then(fn, fn);
+  displayTaskQueue = run.catch(() => {});
+  return run;
 }
-"@ -ErrorAction SilentlyContinue
-`;
+
+function scheduleRefreshRateOnPowerChange(onAc) {
+  if (refreshRateSettleTimer) {
+    clearTimeout(refreshRateSettleTimer);
+    refreshRateSettleTimer = null;
+  }
+  const prefs = readPrefs();
+  if (!prefs.autoRefreshOnBattery) return;
+  // Wait 3s after AC/DC power change so GPU power-state & panel transitions settle before switching Hz
+  refreshRateSettleTimer = setTimeout(() => {
+    refreshRateSettleTimer = null;
+    if (lastOnAcPower === onAc) {
+      handlePowerSourceRefreshRate(onAc).catch(() => {});
+    }
+  }, 3000);
+}
 
 async function getDisplayRefreshRates() {
-  const script = `${DISPLAY_PS_TYPE}
-$cur = [DisplayHz]::Current().dmDisplayFrequency
-$sup = [DisplayHz]::Supported()
-@{ currentHz = $cur; supportedHz = @($sup) } | ConvertTo-Json -Compress
-`;
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const { stdout } = await execAsync(
-    `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
-    { windowsHide: true, timeout: 8000 }
-  );
-  const parsed = stdout ? JSON.parse(stdout.trim()) : {};
-  const supportedHz = Array.isArray(parsed.supportedHz) ? parsed.supportedHz : (parsed.supportedHz ? [parsed.supportedHz] : []);
-  return { currentHz: parsed.currentHz || null, supportedHz };
+  return enqueueDisplayTask(async () => {
+    const exe = getServiceExePath();
+    if (!fs.existsSync(exe)) return { currentHz: null, supportedHz: [] };
+    const { stdout } = await execFileAsync(exe, ['--display-hz', 'get'], { windowsHide: true, timeout: 6000 });
+    const parsed = stdout ? JSON.parse(stdout.trim()) : {};
+    const supportedHz = Array.isArray(parsed.supportedHz) ? parsed.supportedHz : (parsed.supportedHz ? [parsed.supportedHz] : []);
+    if (supportedHz.length > 0) cachedSupportedHz = supportedHz;
+    return { currentHz: parsed.currentHz || null, supportedHz };
+  });
 }
 
 async function setDisplayRefreshRate(hz) {
   const target = parseInt(hz, 10);
   if (!Number.isFinite(target) || target < 30 || target > 600) return { ok: false };
-  const script = `${DISPLAY_PS_TYPE}
-$rc = [DisplayHz]::SetHz(${target})
-@{ rc = $rc } | ConvertTo-Json -Compress
-`;
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const { stdout } = await execAsync(
-    `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
-    { windowsHide: true, timeout: 8000 }
-  );
-  const parsed = stdout ? JSON.parse(stdout.trim()) : {};
-  return { ok: parsed.rc === 0, rc: parsed.rc };
+  return enqueueDisplayTask(async () => {
+    const exe = getServiceExePath();
+    if (!fs.existsSync(exe)) return { ok: false };
+    const { stdout } = await execFileAsync(exe, ['--display-hz', 'set', String(target)], { windowsHide: true, timeout: 6000 });
+    const parsed = stdout ? JSON.parse(stdout.trim()) : {};
+    return { ok: Boolean(parsed.ok), rc: parsed.rc, skipped: Boolean(parsed.skipped) };
+  });
 }
 
 async function handlePowerSourceRefreshRate(onAc) {
   const prefs = readPrefs();
   if (!prefs.autoRefreshOnBattery) return;
-  const { currentHz, supportedHz } = await getDisplayRefreshRates();
+  const info = await getDisplayRefreshRates();
+  const currentHz = info.currentHz;
+  const supportedHz = info.supportedHz?.length ? info.supportedHz : (cachedSupportedHz || []);
   if (!supportedHz.length) return;
   if (!onAc) {
     const targetHz = supportedHz.includes(prefs.batteryRefreshHz) ? prefs.batteryRefreshHz : supportedHz[0];
@@ -1601,6 +1614,137 @@ ipcMain.handle('hackbgrt-apply', async (_event, payload) => {
     return { ok: false, msg: 'Hardware service did not respond.' };
   } catch (err) {
     return { ok: false, msg: `Error: ${err.message}` };
+  }
+});
+
+// ── Installable Themes (GitHub Catalog + Offline userData/themes Storage) ──
+const DEFAULT_THEMES_REPO_BASE = 'https://raw.githubusercontent.com/abhi0-tech/nitro-hub-themes/main';
+
+function sanitizeThemeId(id) {
+  return String(id || '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
+}
+
+function getUserThemesDir() {
+  return path.join(app.getPath('userData'), 'themes');
+}
+
+function listInstalledThemes() {
+  const dir = getUserThemesDir();
+  if (!fs.existsSync(dir)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const themeDir = path.join(dir, entry.name);
+    const jsonPath = path.join(themeDir, 'theme.json');
+    if (!fs.existsSync(jsonPath)) continue;
+    try {
+      const meta = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+      const cssPath = path.join(themeDir, 'theme.css');
+      const css = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, 'utf8') : (meta.css || '');
+      if (meta && meta.id) {
+        results.push({ ...meta, css, installed: true, builtIn: false });
+      }
+    } catch {}
+  }
+  return results;
+}
+
+ipcMain.handle('themes:list-installed', async () => {
+  try {
+    return { ok: true, themes: listInstalledThemes() };
+  } catch (err) {
+    return { ok: false, themes: [], error: err.message };
+  }
+});
+
+ipcMain.handle('themes:browse', async (_event, payload = {}) => {
+  const base = String(payload?.repoBase || DEFAULT_THEMES_REPO_BASE).replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${base}/catalog.json`, {
+      cache: 'no-store',
+      headers: { 'User-Agent': 'Nitro-Hub' },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : (Array.isArray(data?.themes) ? data.themes : []);
+    const themes = list
+      .filter(t => t && sanitizeThemeId(t.id) && sanitizeThemeId(t.id) !== 'default' && sanitizeThemeId(t.id) !== 'cyberpunk')
+      .map(t => ({ ...t, id: sanitizeThemeId(t.id) }));
+    return { ok: true, themes, repoBase: base };
+  } catch (err) {
+    return { ok: false, themes: [], repoBase: base, error: err.message };
+  }
+});
+
+ipcMain.handle('themes:download', async (_event, payload = {}) => {
+  const rawTheme = payload?.theme || {};
+  const safeId = sanitizeThemeId(rawTheme.id);
+  if (!safeId || safeId === 'default' || safeId === 'cyberpunk') {
+    return { ok: false, error: 'Invalid theme ID.' };
+  }
+  const base = String(payload?.repoBase || DEFAULT_THEMES_REPO_BASE).replace(/\/+$/, '');
+  try {
+    let meta = { ...rawTheme, id: safeId };
+    try {
+      const jsonRes = await fetch(`${base}/themes/${safeId}/theme.json`, {
+        cache: 'no-store',
+        headers: { 'User-Agent': 'Nitro-Hub' },
+      });
+      if (jsonRes.ok) {
+        const fetchedMeta = await jsonRes.json();
+        if (fetchedMeta && typeof fetchedMeta === 'object') {
+          meta = { ...meta, ...fetchedMeta, id: safeId };
+        }
+      }
+    } catch {}
+
+    let cssText = typeof meta.css === 'string' ? meta.css : '';
+    try {
+      const cssRes = await fetch(`${base}/themes/${safeId}/theme.css`, {
+        cache: 'no-store',
+        headers: { 'User-Agent': 'Nitro-Hub' },
+      });
+      if (cssRes.ok) {
+        cssText = await cssRes.text();
+      }
+    } catch {}
+
+    const themeDir = path.join(getUserThemesDir(), safeId);
+    fs.mkdirSync(themeDir, { recursive: true });
+    const savedMeta = {
+      ...meta,
+      id: safeId,
+      installedAt: new Date().toISOString(),
+    };
+    delete savedMeta.css;
+    fs.writeFileSync(path.join(themeDir, 'theme.json'), JSON.stringify(savedMeta, null, 2), 'utf8');
+    if (cssText) {
+      fs.writeFileSync(path.join(themeDir, 'theme.css'), cssText, 'utf8');
+    } else if (fs.existsSync(path.join(themeDir, 'theme.css'))) {
+      fs.unlinkSync(path.join(themeDir, 'theme.css'));
+    }
+
+    return {
+      ok: true,
+      theme: { ...savedMeta, css: cssText, installed: true, builtIn: false },
+      installed: listInstalledThemes(),
+    };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('themes:delete', async (_event, themeId) => {
+  const safeId = sanitizeThemeId(themeId);
+  if (!safeId) return { ok: false, error: 'Invalid theme ID.' };
+  try {
+    const themeDir = path.join(getUserThemesDir(), safeId);
+    if (fs.existsSync(themeDir)) {
+      fs.rmSync(themeDir, { recursive: true, force: true });
+    }
+    return { ok: true, installed: listInstalledThemes() };
+  } catch (err) {
+    return { ok: false, error: err.message };
   }
 });
 

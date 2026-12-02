@@ -12,12 +12,13 @@ import CurveGraphEditorModal from './components/CurveGraphEditorModal';
 import NitroLogoSvg from './components/NitroLogoSvg';
 import FanRotor from './components/FanRotor';
 import ProfileTile3D, { LauncherBadge, LauncherIcon } from './components/ProfileTile3D';
+import ThemeCard3D from './components/ThemeCard3D';
 import {
   Zap, Wind, Activity, Settings, Keyboard,
   RefreshCw, Layers, Sparkles, X,
   Monitor, ChevronRight, Battery, Minus, Square,
   Upload, CheckCircle, AlertTriangle, Fan, LayoutDashboard, Copy, Shield, Palette,
-  Leaf, Gauge, Flame, User, Cpu, Plus
+  Leaf, Gauge, Flame, User, Cpu, Plus, Download, Trash2
 } from 'lucide-react';
 
 // --- CONSTANTS ---
@@ -38,6 +39,14 @@ const ACCENT_PRESETS = [
   { name: 'Crimson', hex: '#ff2244' },
   { name: 'Violet', hex: '#a855f7' },
   { name: 'Gold', hex: '#f59e0b' },
+];
+
+const CYBERPUNK_PALETTES = [
+  { name: 'Cyber Yellow', hex: '#fcee09' },
+  { name: 'Crimson Red', hex: '#ff003c' },
+  { name: 'Amber Overdrive', hex: '#ff9e00' },
+  { name: 'Acid Volt', hex: '#b8ff00' },
+  { name: 'Hot Magenta', hex: '#ff2a85' },
 ];
 
 function hexToRgbTuple(hex) {
@@ -92,7 +101,7 @@ const ToggleSwitch = ({ checked, disabled = false, onChange }) => (
       e.stopPropagation();
       if (!disabled) onChange?.(!checked);
     }}
-    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-all duration-200 ${
+    className={`cyber-toggle-track relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-all duration-200 ${
       disabled
         ? 'opacity-40 cursor-not-allowed'
         : 'cursor-pointer hover:brightness-110 hover:ring-2 hover:ring-[rgba(var(--accent-rgb),0.45)]'
@@ -104,7 +113,7 @@ const ToggleSwitch = ({ checked, disabled = false, onChange }) => (
     }}
   >
     <span
-      className="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200"
+      className="cyber-toggle-thumb inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200"
       style={{ transform: checked ? 'translateX(22px)' : 'translateX(3px)' }}
     />
   </button>
@@ -559,7 +568,7 @@ const DebugModal = ({
             <div>
               <div className="text-[10px] font-black tracking-widest" style={{ color: 'var(--accent)' }}>Hardware Brand Logo (Test Switcher)</div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
-                Detected: <span className="text-white font-bold uppercase">{detectedBrand}</span> · Switch between Nitro and Predator logo on Home screen.
+                Detected: <span className="text-white font-bold uppercase">{detectedBrand}</span> · Switch between Nitro and Predator logo on Home and Startup screens.
               </div>
             </div>
             <div className="inline-flex rounded-lg border border-white/10 bg-black/60 p-1 gap-1 shrink-0">
@@ -679,6 +688,185 @@ const App = () => {
 
   const [accentColor, setAccentColor] = useState(() => localStorage.getItem('nitro-accent-color') || '#00e5ff');
   const accentRgb = useMemo(() => hexToRgbTuple(accentColor), [accentColor]);
+  const [cyberAccent, setCyberAccent] = useState(() => {
+    try { return localStorage.getItem('nitro-cyber-accent') || '#fcee09'; } catch { return '#fcee09'; }
+  });
+  const cyberAccentRgb = useMemo(() => hexToRgbTuple(cyberAccent), [cyberAccent]);
+  const [uiTheme, setUiTheme] = useState(() => {
+    try { return localStorage.getItem('nitro-ui-theme') || 'default'; } catch { return 'default'; }
+  });
+  const [installedCustomThemes, setInstalledCustomThemes] = useState(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem('nitro-installed-themes-cache') || '[]');
+      return Array.isArray(cached) ? cached : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customThemeAccents, setCustomThemeAccents] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('nitro-custom-theme-accents') || '{}') || {}; } catch { return {}; }
+  });
+  const [themesSubTab, setThemesSubTab] = useState('installed');
+  const [browseThemes, setBrowseThemes] = useState([]);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseError, setBrowseError] = useState(null);
+  const [browseFilter, setBrowseFilter] = useState('newest');
+  const [downloadingThemeId, setDownloadingThemeId] = useState(null);
+
+  const isCyberpunk = uiTheme === 'cyberpunk';
+  const activeCustomTheme = useMemo(() => {
+    if (uiTheme === 'default' || uiTheme === 'cyberpunk') return null;
+    return installedCustomThemes.find(t => t.id === uiTheme) || null;
+  }, [uiTheme, installedCustomThemes]);
+  const effectiveAccent = isCyberpunk
+    ? cyberAccent
+    : (activeCustomTheme ? (customThemeAccents[activeCustomTheme.id] || activeCustomTheme.accent || '#00e5ff') : accentColor);
+  const effectiveAccentRgb = useMemo(() => hexToRgbTuple(effectiveAccent), [effectiveAccent]);
+
+  const compareThemeVersions = (a, b) => {
+    const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    }
+    return 0;
+  };
+
+  useEffect(() => {
+    window.electron?.invoke('themes:list-installed')
+      .then((res) => {
+        if (res?.ok && Array.isArray(res.themes)) {
+          setInstalledCustomThemes(res.themes);
+          try { localStorage.setItem('nitro-installed-themes-cache', JSON.stringify(res.themes)); } catch {}
+          if (uiTheme !== 'default' && uiTheme !== 'cyberpunk' && !res.themes.some(t => t.id === uiTheme)) {
+            try { localStorage.setItem('nitro-ui-theme', 'default'); } catch {}
+            setUiTheme('default');
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const THEMES_REPO_BASE = 'https://raw.githubusercontent.com/abhi0-tech/nitro-hub-themes/main';
+
+  const fetchBrowseThemes = async () => {
+    setBrowseLoading(true);
+    setBrowseError(null);
+    try {
+      if (window.electron?.invoke) {
+        const res = await window.electron.invoke('themes:browse');
+        if (res?.ok) {
+          setBrowseThemes(res.themes || []);
+        } else {
+          setBrowseThemes([]);
+          setBrowseError(res?.error || 'Could not reach GitHub themes catalog.');
+        }
+      } else {
+        const res = await fetch(`${THEMES_REPO_BASE}/catalog.json`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.themes) ? data.themes : []);
+        const themes = list
+          .filter(t => t && t.id && t.id !== 'default' && t.id !== 'cyberpunk')
+          .map(t => ({ ...t, id: String(t.id).trim().toLowerCase().replace(/[^a-z0-9-_]/g, '') }));
+        setBrowseThemes(themes);
+      }
+    } catch (err) {
+      setBrowseThemes([]);
+      setBrowseError(err?.message || 'Failed to fetch themes.');
+    } finally {
+      setBrowseLoading(false);
+    }
+  };
+
+  const handleDownloadTheme = async (theme) => {
+    if (!theme?.id) return;
+    setDownloadingThemeId(theme.id);
+    try {
+      if (window.electron?.invoke) {
+        const res = await window.electron.invoke('themes:download', { theme });
+        if (res?.ok && Array.isArray(res.installed)) {
+          setInstalledCustomThemes(res.installed);
+          try { localStorage.setItem('nitro-installed-themes-cache', JSON.stringify(res.installed)); } catch {}
+          setNotice({ type: 'success', text: `Theme "${theme.name || theme.id}" downloaded for offline use.` });
+        } else {
+          setNotice({ type: 'error', text: res?.error || 'Failed to download theme.' });
+        }
+      } else {
+        const safeId = String(theme.id).trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
+        let meta = { ...theme, id: safeId };
+        try {
+          const jsonRes = await fetch(`${THEMES_REPO_BASE}/themes/${safeId}/theme.json`, { cache: 'no-store' });
+          if (jsonRes.ok) {
+            const fetchedMeta = await jsonRes.json();
+            if (fetchedMeta && typeof fetchedMeta === 'object') meta = { ...meta, ...fetchedMeta, id: safeId };
+          }
+        } catch {}
+        let cssText = typeof meta.css === 'string' ? meta.css : '';
+        try {
+          const cssRes = await fetch(`${THEMES_REPO_BASE}/themes/${safeId}/theme.css`, { cache: 'no-store' });
+          if (cssRes.ok) cssText = await cssRes.text();
+        } catch {}
+        const saved = { ...meta, css: cssText, installed: true, builtIn: false, installedAt: new Date().toISOString() };
+        setInstalledCustomThemes(prev => {
+          const next = [...prev.filter(t => t.id !== safeId), saved];
+          try { localStorage.setItem('nitro-installed-themes-cache', JSON.stringify(next)); } catch {}
+          return next;
+        });
+        setNotice({ type: 'success', text: `Theme "${theme.name || theme.id}" downloaded for offline use.` });
+      }
+    } catch (err) {
+      setNotice({ type: 'error', text: err?.message || 'Failed to download theme.' });
+    } finally {
+      setDownloadingThemeId(null);
+    }
+  };
+
+  const handleDeleteTheme = async (theme) => {
+    if (!theme?.id) return;
+    try {
+      if (window.electron?.invoke) {
+        const res = await window.electron.invoke('themes:delete', theme.id);
+        if (res?.ok && Array.isArray(res.installed)) {
+          setInstalledCustomThemes(res.installed);
+          try { localStorage.setItem('nitro-installed-themes-cache', JSON.stringify(res.installed)); } catch {}
+          if (uiTheme === theme.id) {
+            try { localStorage.setItem('nitro-ui-theme', 'default'); } catch {}
+            window.location.reload();
+          }
+        }
+      } else {
+        setInstalledCustomThemes(prev => {
+          const next = prev.filter(t => t.id !== theme.id);
+          try { localStorage.setItem('nitro-installed-themes-cache', JSON.stringify(next)); } catch {}
+          return next;
+        });
+        if (uiTheme === theme.id) {
+          try { localStorage.setItem('nitro-ui-theme', 'default'); } catch {}
+          window.location.reload();
+        }
+      }
+    } catch {}
+  };
+
+  const handleCustomAccentChange = (themeId, hex) => {
+    setCustomThemeAccents(prev => {
+      const next = { ...prev, [themeId]: hex };
+      try { localStorage.setItem('nitro-custom-theme-accents', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const handleCyberAccentChange = (hex) => {
+    setCyberAccent(hex);
+    try { localStorage.setItem('nitro-cyber-accent', hex); } catch {}
+  };
+
+  const handleUiThemeChange = (nextTheme) => {
+    if (nextTheme === uiTheme) return;
+    try { localStorage.setItem('nitro-ui-theme', nextTheme); } catch {}
+    window.location.reload();
+  };
 
   const handleAccentChange = (hex) => {
     setAccentColor(hex);
@@ -686,6 +874,7 @@ const App = () => {
   };
 
   const [activeTab, setActiveTab] = useState('home');
+  const [hoveredThemeId, setHoveredThemeId] = useState(null);
   const [sidebarDrop, setSidebarDrop] = useState(null);
   const [isCurveEditorOpen, setIsCurveEditorOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
@@ -718,7 +907,9 @@ const App = () => {
 
   const [profile, setProfile] = useState({
     mode: 'Auto',
-    operatingMode: 'Balanced',
+    operatingMode: (() => {
+      try { return localStorage.getItem('nitro-last-operating-mode') || 'Balanced'; } catch { return 'Balanced'; }
+    })(),
     batteryOperatingMode: null,
     coolBoost: null,
     fanTable: null,
@@ -940,7 +1131,94 @@ const App = () => {
 
   useEffect(() => {
     const api = window.nitro;
-    if (!api) return undefined;
+    if (!api) {
+      // Browser dev-server demo telemetry (only active when running Vite outside Electron)
+      setServiceConnected(true);
+      setSnapshot({
+        state: 'Ready',
+        model: 'Nitro AN515-58 (Dev Demo)',
+        capabilities: {
+          operatingModes: ['Quiet', 'Balanced', 'Performance'],
+          coolBoost: true,
+          fanTable: true,
+          dustDefender: true,
+          gpuModeSwitch: true,
+          keyboard: { rgbBacklight: true, fnLock: true },
+          lights: [
+            {
+              id: 'Keyboard',
+              zones: 4,
+              effects: [
+                { effect: 'Static' },
+                { effect: 'Breathing' },
+                { effect: 'Neon' },
+                { effect: 'Wave' },
+                { effect: 'Shifting' },
+                { effect: 'Zoom' },
+                { effect: 'Meteor' },
+                { effect: 'Twinkling' },
+              ],
+            },
+          ],
+        },
+        firmware: {
+          operatingMode: 'Performance',
+          gpuMode: 'Hybrid',
+          chargeLimit: true,
+          usbCharging: { on: true, floor: 30 },
+        },
+      });
+      let tick = 0;
+      const emitDemo = () => {
+        tick += 1;
+        const p = demoProfileRef.current;
+        const opMode = p?.operatingMode || 'Balanced';
+        const fMode = p?.mode || 'Auto';
+        const wave = Math.sin(tick * 0.7);
+        const modeBase = opMode === 'Quiet' ? 2100 : opMode === 'Performance' ? 3700 : 2850;
+        const calcFan = (id) => {
+          if (fMode === 'Max') return { rpm: Math.round(5750 + wave * 120), boost: 100 };
+          if (fMode === 'Custom') {
+            const pct = Number(p?.manual?.[id]?.percent ?? 50);
+            return { rpm: Math.round(1800 + (pct / 100) * 4000 + wave * 80), boost: pct };
+          }
+          const rpm = Math.round(modeBase + (id === 'Gpu' ? 250 : 0) + wave * 280);
+          return { rpm, boost: Math.min(100, Math.round((rpm / 6000) * 100)) };
+        };
+        const cpuFan = calcFan('Cpu');
+        const gpuFan = calcFan('Gpu');
+        const cpuLoadVal = Math.round((opMode === 'Performance' ? 54 : opMode === 'Quiet' ? 22 : 38) + wave * 12);
+        const gpuLoadVal = Math.round((opMode === 'Performance' ? 66 : opMode === 'Quiet' ? 18 : 44) - wave * 10);
+        setTelemetry({
+          onAcPower: true,
+          powerLimit: 'None',
+          controlConfirmed: true,
+          requestedMode: fMode,
+          effectiveMode: fMode,
+          operatingMode: opMode,
+          cpuLoad: cpuLoadVal,
+          gpuLoad: gpuLoadVal,
+          ramUsage: 48,
+          cpuMhz: opMode === 'Quiet' ? 2800 : opMode === 'Performance' ? 4450 : 3700,
+          gpuMhz: opMode === 'Quiet' ? 1150 : opMode === 'Performance' ? 2150 : 1680,
+          gpuAsleep: false,
+          cpuTemperature: Math.round((opMode === 'Performance' ? 68 : opMode === 'Quiet' ? 52 : 60) + wave * 3),
+          gpuTemperature: Math.round((opMode === 'Performance' ? 63 : opMode === 'Quiet' ? 47 : 55) - wave * 2),
+          systemTemperature: 41,
+          fans: [
+            { id: 'Cpu', rpm: cpuFan.rpm, boostPercent: cpuFan.boost },
+            { id: 'Gpu', rpm: gpuFan.rpm, boostPercent: gpuFan.boost },
+          ],
+        });
+        setUsageHistory(prev => ({
+          cpu: [...prev.cpu, cpuLoadVal].slice(-30),
+          gpu: [...prev.gpu, gpuLoadVal].slice(-30),
+        }));
+      };
+      emitDemo();
+      const demoTimer = setInterval(emitDemo, 1200);
+      return () => clearInterval(demoTimer);
+    }
 
     api.getSnapshot().then(res => {
       if (res?.ok && res.snapshot) {
@@ -1025,8 +1303,25 @@ const App = () => {
     [snapshot?.deviceName, modelCatalog]
   );
   const modelImageSrc = matchedModel?.File ? `./models/${matchedModel.File}` : './models/AN515-58.png';
-  const detectedBrand = /predator|helios|phn|ph\d|pt\d/i.test(snapshot?.deviceName || '') ? 'predator' : 'nitro';
+  const detectedBrand = snapshot?.deviceName
+    ? (/predator|helios|phn|ph\d|pt\d/i.test(snapshot.deviceName) ? 'predator' : 'nitro')
+    : (() => {
+        try { return localStorage.getItem('nitro-detected-brand') || 'nitro'; } catch { return 'nitro'; }
+      })();
   const activeBrand = brandOverride === 'auto' ? detectedBrand : brandOverride;
+
+  useEffect(() => {
+    if (activeOperatingMode) {
+      try { localStorage.setItem('nitro-last-operating-mode', activeOperatingMode); } catch {}
+    }
+  }, [activeOperatingMode]);
+
+  useEffect(() => {
+    if (snapshot?.deviceName) {
+      const b = /predator|helios|phn|ph\d|pt\d/i.test(snapshot.deviceName) ? 'predator' : 'nitro';
+      try { localStorage.setItem('nitro-detected-brand', b); } catch {}
+    }
+  }, [snapshot?.deviceName]);
 
   const keyboardLightInfo = caps?.lights?.find(l => l.id === 'Keyboard') || caps?.lights?.[0];
   const lightId = keyboardLightInfo?.id || 'Keyboard';
@@ -1062,10 +1357,25 @@ const App = () => {
   }, [kbLighting.effect, kbLighting.speed, kbLighting.brightness, kbLighting.effectColor, lightId]);
 
   // --- Mutators ---
+  const demoProfileRef = useRef(profile);
+  useEffect(() => {
+    demoProfileRef.current = profile;
+  }, [profile]);
+
   const pushProfile = (updater) => {
     setProfile(prev => {
       const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
-      window.nitro?.setProfile(next).catch(() => {});
+      demoProfileRef.current = next;
+      if (window.nitro?.setProfile) {
+        window.nitro.setProfile(next).catch(() => {});
+      } else {
+        setTelemetry(t => t ? {
+          ...t,
+          operatingMode: next.operatingMode || t.operatingMode,
+          requestedMode: next.mode || t.requestedMode,
+          effectiveMode: next.mode || t.effectiveMode,
+        } : t);
+      }
       return next;
     });
   };
@@ -1474,52 +1784,418 @@ const App = () => {
           </div>
         </div>
 
-        <div className="absolute right-0 top-0 bottom-0 w-7 flex items-center justify-center border-l border-white/10">
-          <span className="text-[9px] font-black text-slate-600 tracking-[0.6em]"
-            style={{ writingMode: 'vertical-rl', textOrientation: 'mixed', transform: 'rotate(180deg)' }}>
-            Temperature
+        <div className={`absolute right-0 top-0 bottom-0 w-9 flex items-center justify-center border-l ${isCyberpunk ? 'border-[#fcee09]/25 bg-black/40' : 'border-white/10'}`}>
+          <span
+            className={`tracking-[0.45em] ${
+              isCyberpunk
+                ? 'text-xs font-mono font-normal text-[#ff003c]'
+                : 'text-xs font-black uppercase text-slate-500'
+            }`}
+            style={{
+              writingMode: 'vertical-rl',
+              textOrientation: 'mixed',
+              transform: 'rotate(180deg)',
+              ...(isCyberpunk ? { textShadow: '0 0 8px rgba(255,0,60,0.45)' } : {}),
+            }}
+          >
+            {isCyberpunk ? '// Thermals' : 'Temperature'}
           </span>
         </div>
       </div>
 
       {/* RIGHT: Temperature gauges */}
-      <div className="w-[200px] shrink-0 border-l border-white/10 flex flex-col items-center justify-around py-4 px-3 overflow-y-auto bg-black/30">
+      <div className={`nitro-gauges w-[240px] shrink-0 border-l flex flex-col items-center justify-around py-4 px-3 overflow-y-auto ${
+        isCyberpunk ? 'border-[#fcee09]/25 bg-[#050508]/85 cyber-scanlines cyber-gauges' : 'border-white/10 bg-black/30'
+      }`}>
         <div className="flex flex-col items-center">
           <CircularGauge
             value={telemetry?.gpuAsleep ? '—' : gpuTemp}
             max={gpuLimit}
-            size={155}
-            strokeWidth={11}
-            label="GPU"
+            size={176}
+            strokeWidth={12}
+            label={isCyberpunk ? 'GPU_CORE' : 'GPU'}
             unit="°C"
-            sublabel={`Limit ${gpuLimit}°C`}
+            sublabel={isCyberpunk ? `LIM ${gpuLimit}°C` : `Limit ${gpuLimit}°C`}
           />
-          <div className="text-[10px] font-bold text-slate-400 tabular-nums mt-1">
-            {telemetry?.gpuAsleep ? 'Asleep' : `${telemetry?.gpuMhz || 0} MHz`}
+          <div className={`text-[10px] font-bold tabular-nums mt-1 ${isCyberpunk ? 'font-mono text-[#ff003c]' : 'text-slate-400'}`}>
+            {telemetry?.gpuAsleep ? (isCyberpunk ? 'DORMANT' : 'Asleep') : `${telemetry?.gpuMhz || 0} MHz`}
           </div>
         </div>
-        <div className="w-4/5 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
+        <div className={`w-4/5 h-px bg-gradient-to-r from-transparent to-transparent ${isCyberpunk ? 'via-[#fcee09]/25' : 'via-white/10'}`} />
         <div className="flex flex-col items-center">
           <CircularGauge
             value={cpuTemp}
             max={cpuLimit}
-            size={155}
-            strokeWidth={11}
-            label="CPU"
+            size={176}
+            strokeWidth={12}
+            label={isCyberpunk ? 'CPU_CORE' : 'CPU'}
             unit="°C"
-            sublabel={`Limit ${cpuLimit}°C`}
+            sublabel={isCyberpunk ? `LIM ${cpuLimit}°C` : `Limit ${cpuLimit}°C`}
           />
-          <div className="text-[10px] font-bold text-slate-400 tabular-nums mt-1">
+          <div className={`text-[10px] font-bold tabular-nums mt-1 ${isCyberpunk ? 'font-mono text-[#fcee09]' : 'text-slate-400'}`}>
             {telemetry?.cpuMhz ? `${telemetry.cpuMhz} MHz` : '—'}
           </div>
         </div>
-        <div className="w-4/5 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-        <CircularGauge value={sysTemp} max={100} size={155} strokeWidth={11} label="System" unit="°C" />
+        <div className={`w-4/5 h-px bg-gradient-to-r from-transparent to-transparent ${isCyberpunk ? 'via-[#ff003c]/30' : 'via-white/10'}`} />
+        <CircularGauge value={sysTemp} max={100} size={176} strokeWidth={12} label={isCyberpunk ? 'SYS_NODE' : 'System'} unit="°C" />
       </div>
     </div>
   );
 
-  const scenarioPanelJSX = (
+  const scenarioPanelJSX = isCyberpunk ? (
+    <div className="flex-1 p-6 overflow-y-auto cyber-scanlines">
+      <div className="w-full space-y-5">
+        {/* Tactical HUD Header Strip */}
+        <div className="cyber-chamfer bg-[#080b12]/90 border border-[#fcee09]/35 px-5 py-3 flex flex-wrap items-center justify-between gap-3 relative overflow-hidden">
+          <div className="absolute left-0 top-0 bottom-0 w-1 bg-[#fcee09]" />
+          <div className="flex items-center gap-3 pl-2">
+            <span className="text-[10px] font-mono font-bold tracking-[0.22em] text-[#ff003c]">// SCENARIO_MATRIX</span>
+            <span className="text-xs font-black tracking-[0.18em] text-white uppercase">Thermal &amp; Power Control</span>
+          </div>
+          <div className="flex items-center gap-2.5 text-[11px] font-mono">
+            <span className="px-2.5 py-1 bg-[#fcee09]/10 border border-[#fcee09]/40 text-[#fcee09] font-bold">
+              MODE: {activeModeMeta.label.toUpperCase()}
+            </span>
+            <span className="px-2.5 py-1 bg-[#ff003c]/10 border border-[#ff003c]/40 text-[#ff003c] font-bold">
+              FAN: {fanMode.toUpperCase()}
+            </span>
+            <span className={`px-2.5 py-1 border font-bold ${telemetry?.onAcPower === false ? 'bg-[#ff003c]/15 border-[#ff003c]/50 text-[#ff003c]' : 'bg-[#fcee09]/10 border-[#fcee09]/40 text-[#fcee09]'}`}>
+              {telemetry?.onAcPower === false ? 'PWR: BATTERY' : 'PWR: AC_ONLINE'}
+            </span>
+          </div>
+        </div>
+
+        {notice && (
+          <div className="cyber-chamfer bg-[#ff003c]/10 border border-[#ff003c]/50 p-4 flex items-center gap-3 text-xs font-mono font-bold text-white">
+            <AlertTriangle size={16} className="text-[#ff003c] shrink-0" />
+            <span>{notice.message || notice.title || String(notice)}</span>
+          </div>
+        )}
+
+        {/* Operating Mode (Cyberpunk Tactical Cards) */}
+        <div className="cyber-chamfer bg-[#070a11]/90 border border-white/15 p-6 relative">
+          <div className="flex justify-between items-center mb-5">
+            <div>
+              <h3 className="text-xs font-mono font-black text-[#fcee09] tracking-[0.2em] flex items-center gap-2 uppercase">
+                <Zap size={15} className="text-[#fcee09]" /> Operating Mode // Select Profile
+              </h3>
+              {POWER_LIMIT_TEXT[powerLimit] && (
+                <p className="text-[11px] font-mono font-bold tracking-wider mt-1 text-[#ff003c]">{POWER_LIMIT_TEXT[powerLimit]}</p>
+              )}
+            </div>
+            <span className="text-[11px] font-mono font-bold px-3 py-1 bg-[#fcee09]/15 border border-[#fcee09]/50 text-[#fcee09] tracking-widest uppercase">
+              [{activeModeMeta.label}]
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-4">
+            {supportedModes.map((modeKey, idx) => {
+              const meta = OPERATING_MODE_META[modeKey] || { label: modeKey, desc: '', icon: Zap };
+              const ModeIcon = meta.icon || Zap;
+              const allowed = allowedModes.includes(modeKey);
+              const active = activeOperatingMode === modeKey;
+              return (
+                <button
+                  key={modeKey}
+                  onClick={() => handleOperatingModeChange(modeKey)}
+                  disabled={!allowed}
+                  className={`cyber-chamfer-sm relative p-5 min-h-[120px] border text-left flex flex-col justify-between gap-3 transition-all ${
+                    active
+                      ? 'bg-gradient-to-br from-[#fcee09]/18 via-[#0a0a0d] to-[#ff003c]/15 border-[#fcee09] shadow-[0_0_24px_rgba(252,238,9,0.2)]'
+                      : allowed
+                        ? 'bg-black/60 border-white/15 hover:border-[#ff003c]/70 hover:bg-[#ff003c]/[0.05]'
+                        : 'bg-black/25 border-white/5 opacity-40 cursor-not-allowed'
+                  }`}
+                >
+                  <div className={`absolute left-0 top-0 bottom-0 w-1 ${active ? 'bg-[#fcee09]' : 'bg-[#ff003c]/40'}`} />
+                  <div className="flex items-center justify-between w-full pl-1">
+                    <ModeIcon size={20} style={{ color: active ? '#fcee09' : allowed ? '#ff003c' : '#64748b' }} />
+                    <span className={`text-[10px] font-mono font-bold tracking-widest ${active ? 'text-[#fcee09]' : 'text-slate-500'}`}>
+                      0{idx + 1}
+                    </span>
+                  </div>
+                  <div className="pl-1">
+                    <div className={`font-bold text-sm tracking-wide uppercase ${active ? 'text-white' : 'text-slate-200'}`}>{meta.label}</div>
+                    <div className={`text-xs font-medium mt-1 ${active ? 'text-[#fcee09]/90' : 'text-slate-400'}`}>
+                      {allowed ? meta.desc : 'LOCKED // POWER_LIMIT'}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Cooling Fans Telemetry Deck */}
+        <div className="cyber-chamfer bg-[#07070a]/95 border border-white/15 p-6">
+          <div className="flex items-center justify-between mb-5">
+            <h3 className="text-xs font-mono font-black text-[#ff003c] tracking-[0.2em] flex items-center gap-2 uppercase">
+              <Fan size={15} className="text-[#ff003c]" /> Cooling Fans // Live Telemetry
+            </h3>
+            <span className="text-[10px] font-mono text-[#fcee09]/80 tracking-widest uppercase">
+              THERMAL_ARRAY_ONLINE
+            </span>
+          </div>
+          <div className={`grid gap-5 ${sysFanTelemetry ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {[
+              { code: 'FAN_01', sub: 'CPU_COOLER', label: 'CPU Fan', rpm: cpuFanTelemetry?.rpm ?? 0, boost: cpuFanTelemetry?.boostPercent ?? 0, tempText: `${cpuTemp}°C` },
+              { code: 'FAN_02', sub: 'GPU_COOLER', label: 'GPU Fan', rpm: gpuFanTelemetry?.rpm ?? 0, boost: gpuFanTelemetry?.boostPercent ?? 0, tempText: telemetry?.gpuAsleep ? 'ASLEEP' : `${gpuTemp}°C` },
+              ...(sysFanTelemetry ? [{ code: 'FAN_03', sub: 'SYS_COOLER', label: 'System Fan', rpm: sysFanTelemetry.rpm ?? 0, boost: 0, tempText: `${sysTemp}°C` }] : []),
+            ].map((fan, i) => {
+              const rpmPct = Math.min(100, Math.round((fan.rpm / 6000) * 100));
+              const litSegments = Math.max(fan.rpm > 0 ? 1 : 0, Math.round((rpmPct / 100) * 10));
+              return (
+                <div key={i} className="cyber-chamfer-sm relative bg-black/70 p-5 border border-white/15 hover:border-[#fcee09]/60 transition-colors flex flex-col justify-between gap-4 overflow-hidden">
+                  {/* Corner reticles */}
+                  <span className="absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t-2 border-l-2 border-[#fcee09]/60 pointer-events-none" />
+                  <span className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b-2 border-r-2 border-[#ff003c]/60 pointer-events-none" />
+
+                  <div className="w-full flex items-center justify-between text-[10px] font-mono">
+                    <div>
+                      <span className="text-[#ff003c] font-bold tracking-widest">{fan.code}</span>
+                      <span className="text-slate-500 ml-1.5">// {fan.sub}</span>
+                    </div>
+                    <span className="px-2 py-0.5 bg-[#fcee09]/10 border border-[#fcee09]/35 text-[#fcee09] font-bold tabular-nums">
+                      {fan.tempText}
+                    </span>
+                  </div>
+
+                  {/* Tactical HUD Rotor Frame */}
+                  <div className="relative flex items-center justify-center py-1">
+                    <svg
+                      viewBox="0 0 160 160"
+                      className="w-[148px] h-[148px] pointer-events-none"
+                      style={{
+                        animation: 'cyber-ring-spin 10s linear infinite',
+                        animationPlayState: fan.rpm > 0 ? 'running' : 'paused',
+                      }}
+                    >
+                      <circle cx="80" cy="80" r="74" fill="none" stroke="rgba(252,238,9,0.22)" strokeWidth="1.5" strokeDasharray="12 6 4 6" />
+                      <circle cx="80" cy="80" r="66" fill="none" stroke="rgba(255,0,60,0.35)" strokeWidth="1" strokeDasharray="3 9" />
+                      <path d="M 80 4 A 76 76 0 0 1 134 26" fill="none" stroke="#fcee09" strokeWidth="2.5" />
+                      <path d="M 80 156 A 76 76 0 0 1 26 134" fill="none" stroke="#ff003c" strokeWidth="2.5" />
+                    </svg>
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <FanRotor rpm={fan.rpm} boost={fan.boost} size={106} />
+                    </div>
+                    <span className="absolute bottom-0 right-1 text-[9px] font-mono font-bold px-1.5 py-0.5 bg-black/85 border border-[#ff003c]/40 text-[#ff003c] tabular-nums">
+                      BOOST {fan.boost}%
+                    </span>
+                  </div>
+
+                  {/* Readout + 10-segment LED duty bar */}
+                  <div className="w-full space-y-2">
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-[11px] font-mono font-bold text-slate-300 tracking-wider uppercase">{fan.label}</span>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-mono font-black tabular-nums text-[#fcee09]">{fan.rpm}</span>
+                        <span className="text-[10px] font-mono text-[#ff003c] font-bold">RPM</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-10 gap-1">
+                      {Array.from({ length: 10 }, (_, idx) => {
+                        const lit = idx < litSegments;
+                        const segColor = idx >= 7 ? '#ff003c' : '#fcee09';
+                        return (
+                          <div
+                            key={idx}
+                            className="h-2 transition-colors duration-200"
+                            style={{
+                              backgroundColor: lit ? segColor : 'rgba(255,255,255,0.08)',
+                              boxShadow: lit ? `0 0 6px ${segColor}80` : 'none',
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Bottom Row: Fan Control + Power & Status Matrix */}
+        <div className="grid grid-cols-12 gap-6 items-stretch">
+          <div className="col-span-8 cyber-chamfer bg-[#070a11]/90 border border-white/15 p-6 min-h-[260px] flex flex-col justify-between">
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <h3 className="text-xs font-mono font-black text-[#fcee09] tracking-[0.2em] flex items-center gap-2 uppercase">
+                  <Wind size={15} className="text-[#fcee09]" /> Fan Control // Duty Matrix
+                </h3>
+                {telemetry?.fanLock && (
+                  <p className="text-[10px] font-mono font-bold tracking-wider mt-1 text-[#fcee09]">
+                    LOCKED_TO_AUTO ({telemetry.fanLock})
+                  </p>
+                )}
+                {telemetry?.failsafe && (
+                  <p className="text-[10px] font-mono text-[#ff003c] font-bold tracking-wider mt-1">
+                    FAILSAFE_ACTIVE — CPU TEMP MISSING, FANS RESTORED TO AUTO
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {caps?.coolBoost && (
+                  <>
+                    <button
+                      onClick={() => pushProfile(p => ({ ...p, coolBoost: !(p.coolBoost ?? telemetry?.coolBoost) }))}
+                      className={`px-3 py-1.5 border font-mono text-xs tracking-wider transition-all ${
+                        (profile.coolBoost ?? telemetry?.coolBoost)
+                          ? 'bg-[#ff003c]/15 border-[#ff003c] text-[#ff003c] font-semibold'
+                          : 'bg-black/45 border-white/15 text-slate-400 font-medium hover:text-white'
+                      }`}
+                    >
+                      CoolBoost: {(profile.coolBoost ?? telemetry?.coolBoost) ? 'ON' : 'OFF'}
+                    </button>
+                    <span className="text-white/20 text-xs select-none">|</span>
+                  </>
+                )}
+                {caps?.dustDefender && (
+                  <>
+                    <button
+                      onClick={() => window.nitro?.startDustDefender()}
+                      disabled={telemetry?.dustDefenderRunning}
+                      className="px-3 py-1.5 border border-[#ff003c]/50 bg-[#ff003c]/10 font-mono text-xs font-semibold tracking-wider text-[#ff003c] hover:bg-[#ff003c]/20 disabled:opacity-50"
+                    >
+                      {telemetry?.dustDefenderRunning ? 'DUST_DEFENDER // RUNNING' : 'Dust Defender'}
+                    </button>
+                    <span className="text-white/20 text-xs select-none">|</span>
+                  </>
+                )}
+                <button
+                  onClick={() => setIsCurveEditorOpen(true)}
+                  className="flex items-center gap-1.5 text-xs font-mono font-semibold tracking-wider px-3 py-1.5 border border-[#ff003c]/50 bg-[#ff003c]/10 text-[#ff003c] hover:bg-[#ff003c]/20 transition-all"
+                >
+                  <Settings size={12} /> Curve Editor
+                </button>
+                <span className="text-[11px] font-mono font-bold px-3 py-1 border border-[#fcee09]/45 bg-[#fcee09]/10 text-[#fcee09] uppercase">
+                  {fanMode}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex gap-3 mb-4">
+              {['auto', 'max', 'custom'].map(m => (
+                <button
+                  key={m}
+                  onClick={() => handleFanModeChange(m)}
+                  className={`cyber-chamfer-sm flex-1 py-2.5 border font-mono text-xs tracking-[0.2em] uppercase transition-all ${
+                    fanMode === m
+                      ? 'bg-[#fcee09]/15 border-[#fcee09] text-[#fcee09] font-semibold shadow-[0_0_16px_rgba(252,238,9,0.16)]'
+                      : 'bg-black/50 border-white/15 text-slate-400 font-medium hover:border-[#ff003c]/60 hover:text-white'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+
+            <div className={`grid grid-cols-2 gap-5 transition-all ${fanMode === 'custom' ? 'opacity-100' : 'opacity-30 pointer-events-none'}`}>
+              {[
+                { id: 'Cpu', label: 'CPU Boost', rpm: cpuFanTelemetry?.rpm, liveBoost: cpuFanTelemetry?.boostPercent },
+                { id: 'Gpu', label: 'GPU Boost', rpm: gpuFanTelemetry?.rpm, liveBoost: gpuFanTelemetry?.boostPercent },
+              ].map(f => {
+                const setting = profile.manual?.[f.id] || { percent: 30, useCurve: false };
+                return (
+                  <div key={f.id} className="bg-black/45 border border-white/10 p-3.5">
+                    <div className="flex justify-between items-center mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono font-bold text-[#ff003c] tracking-widest uppercase">{f.label}</span>
+                        <div className="inline-flex border border-white/15 bg-black/70 p-0.5 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleFanUseCurveSet(f.id, false)}
+                            className={`px-2.5 py-0.5 text-[11px] font-mono transition-all ${
+                              !setting.useCurve
+                                ? 'bg-[#fcee09]/20 border border-[#fcee09] text-[#fcee09] font-semibold'
+                                : 'border border-transparent text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            Fixed
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleFanUseCurveSet(f.id, true)}
+                            className={`px-2.5 py-0.5 text-[11px] font-mono transition-all ${
+                              setting.useCurve
+                                ? 'bg-[#fcee09]/20 border border-[#fcee09] text-[#fcee09] font-semibold'
+                                : 'border border-transparent text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            Curve
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-sm font-mono font-black text-[#fcee09] tabular-nums">
+                        {setting.useCurve ? `${f.liveBoost ?? 0}%` : `${setting.percent}%`}
+                      </span>
+                    </div>
+                    <FilledSlider
+                      min={0}
+                      max={100}
+                      step={10}
+                      disabled={setting.useCurve}
+                      value={setting.percent}
+                      onChange={(e) => handleFanPercentChange(f.id, e.target.value)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {caps?.fanTable && (
+              <div className="mt-5 pt-4 border-t border-white/10 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold text-slate-400 tracking-widest">EC_CURVE:</span>
+                  {['Standard', 'Faster', 'Fastest'].map(t => (
+                    <button
+                      key={t}
+                      onClick={() => pushProfile(p => ({ ...p, fanTable: t }))}
+                      className={`px-2.5 py-1.5 border font-mono text-xs ${
+                        profile.fanTable === t
+                          ? 'bg-[#fcee09]/15 border-[#fcee09] text-[#fcee09] font-semibold'
+                          : 'bg-black/45 border-white/15 text-slate-400 font-medium hover:text-white'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] font-mono text-slate-400">
+                  Hardware EC auto-fan ramp: Standard (quieter), Faster (balanced cooling), or Fastest (maximum cooling).
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="col-span-4 cyber-chamfer bg-[#07070a]/95 border border-white/15 p-6 space-y-3 min-h-[260px]">
+            <h3 className="text-xs font-mono font-black text-[#ff003c] tracking-[0.2em] flex items-center gap-2 mb-3 uppercase">
+              <Shield size={15} className="text-[#ff003c]" /> System Status
+            </h3>
+            <div className="space-y-2 text-[11px] font-mono">
+              <div className="flex justify-between bg-black/50 p-3 border border-white/10">
+                <span className="text-slate-400">PWR_SRC</span>
+                <span className="font-bold text-white">{telemetry?.onAcPower === false ? 'BATTERY' : 'AC_ADAPTER'}</span>
+              </div>
+              <div className="flex justify-between bg-black/50 p-3 border border-white/10">
+                <span className="text-slate-400">POLICY_LIMIT</span>
+                <span className="font-bold text-[#fcee09]">{powerLimit}</span>
+              </div>
+              <div className="flex justify-between bg-black/50 p-3 border border-white/10">
+                <span className="text-slate-400">REQ / EFF</span>
+                <span className="font-bold text-white">{telemetry?.requestedMode || 'Auto'} / {telemetry?.effectiveMode || 'Auto'}</span>
+              </div>
+              <div className="flex justify-between bg-black/50 p-3 border border-white/10">
+                <span className="text-slate-400">FW_SYNC</span>
+                <span className={`font-bold ${telemetry?.controlConfirmed ? 'text-[#fcee09]' : 'text-[#ff003c]'}`}>
+                  {telemetry?.controlConfirmed ? 'CONFIRMED' : 'PENDING'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : (
     <div className="flex-1 p-6 overflow-y-auto">
       <div className="w-full space-y-6">
         {notice && (
@@ -1618,7 +2294,30 @@ const App = () => {
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {caps?.coolBoost && (
+                  <>
+                    <button onClick={() => pushProfile(p => ({ ...p, coolBoost: !(p.coolBoost ?? telemetry?.coolBoost) }))}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium tracking-wider transition-all ${
+                        (profile.coolBoost ?? telemetry?.coolBoost)
+                          ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white'
+                          : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'
+                      }`}>
+                      CoolBoost: {(profile.coolBoost ?? telemetry?.coolBoost) ? 'ON' : 'OFF'}
+                    </button>
+                    <span className="text-white/20 text-xs select-none">|</span>
+                  </>
+                )}
+                {caps?.dustDefender && (
+                  <>
+                    <button onClick={() => window.nitro?.startDustDefender()}
+                      disabled={telemetry?.dustDefenderRunning}
+                      className="px-3 py-1.5 rounded-lg border border-white/10 bg-black/40 text-xs font-semibold tracking-wider text-slate-300 hover:border-[var(--accent)] hover:text-white disabled:opacity-50 transition-all">
+                      {telemetry?.dustDefenderRunning ? 'Dust Defender Running...' : 'Dust Defender'}
+                    </button>
+                    <span className="text-white/20 text-xs select-none">|</span>
+                  </>
+                )}
                 <button onClick={() => setIsCurveEditorOpen(true)}
                   className="flex items-center gap-1.5 text-xs font-semibold tracking-widest px-3 py-1.5 rounded-lg border border-white/10 bg-black/40 text-slate-300 hover:text-white hover:border-[var(--accent)] transition-all">
                   <Settings size={12} /> Curve Editor
@@ -1695,38 +2394,22 @@ const App = () => {
               })}
             </div>
 
-            {(caps?.coolBoost || caps?.fanTable || caps?.dustDefender) && (
-              <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap gap-2.5 items-center">
-                {caps?.coolBoost && (
-                  <button onClick={() => pushProfile(p => ({ ...p, coolBoost: !(p.coolBoost ?? telemetry?.coolBoost) }))}
-                    className={`px-3.5 py-2 rounded-xl border text-xs font-medium tracking-widest transition-all ${
-                      (profile.coolBoost ?? telemetry?.coolBoost)
-                        ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white'
-                        : 'bg-black/40 border-white/10 text-slate-400'
-                    }`}>
-                    CoolBoost: {(profile.coolBoost ?? telemetry?.coolBoost) ? 'ON' : 'OFF'}
-                  </button>
-                )}
-                {caps?.fanTable && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold text-slate-400 tracking-widest">EC Curve:</span>
-                    {['Standard', 'Faster', 'Fastest'].map(t => (
-                      <button key={t} onClick={() => pushProfile(p => ({ ...p, fanTable: t }))}
-                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium tracking-wider ${
-                          profile.fanTable === t ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'bg-black/40 border-white/10 text-slate-400'
-                        }`}>
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {caps?.dustDefender && (
-                  <button onClick={() => window.nitro?.startDustDefender()}
-                    disabled={telemetry?.dustDefenderRunning}
-                    className="ml-auto px-3.5 py-2 rounded-xl border border-white/10 bg-black/40 text-xs font-semibold tracking-widest text-slate-300 hover:border-[var(--accent)] disabled:opacity-50">
-                    {telemetry?.dustDefenderRunning ? 'Dust Defender Running...' : 'Run Dust Defender'}
-                  </button>
-                )}
+            {caps?.fanTable && (
+              <div className="mt-5 pt-4 border-t border-white/10 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-400 tracking-widest">EC Curve:</span>
+                  {['Standard', 'Faster', 'Fastest'].map(t => (
+                    <button key={t} onClick={() => pushProfile(p => ({ ...p, fanTable: t }))}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium tracking-wider ${
+                        profile.fanTable === t ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'
+                      }`}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Hardware EC auto-fan ramp: Standard (quieter), Faster (balanced cooling), or Fastest (maximum cooling).
+                </p>
               </div>
             )}
           </div>
@@ -1807,7 +2490,7 @@ const App = () => {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
-                <Zap size={16} style={{ color: 'var(--accent)' }} /> Profile
+                <Zap size={16} style={{ color: 'var(--accent)' }} /> Games Profile
               </h3>
               <p className="text-xs font-medium text-slate-300 mt-1">
                 Automatically apply System Mode, Fan Speeds, or Custom Curves when a game launches, and update live while playing.
@@ -2380,34 +3063,6 @@ const App = () => {
             </div>
           )}
         </div>
-
-        {/* 3. BOTTOM: Interface Accent Color */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 px-5 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Palette size={16} style={{ color: 'var(--accent)' }} />
-            <div>
-              <h3 className="text-xs font-black text-white tracking-widest">Interface Accent Color</h3>
-              <p className="text-xs font-medium text-slate-300 tracking-wide">Customize gauges, sliders, and ambient glow</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {ACCENT_PRESETS.map(p => (
-              <button
-                key={p.hex}
-                title={p.name}
-                onClick={() => handleAccentChange(p.hex)}
-                className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${accentColor.toLowerCase() === p.hex.toLowerCase() ? 'border-white scale-110' : 'border-white/20'}`}
-                style={{ backgroundColor: p.hex, boxShadow: accentColor.toLowerCase() === p.hex.toLowerCase() ? `0 0 10px ${p.hex}` : 'none' }}
-              />
-            ))}
-            <label className="relative cursor-pointer ml-1" title="Custom Color">
-              <div className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[9px] font-medium tracking-wider text-white hover:border-white/40">
-                Custom
-              </div>
-              <input type="color" value={accentColor} onChange={(e) => handleAccentChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
-            </label>
-          </div>
-        </div>
       </div>
     </div>
   );
@@ -2914,6 +3569,35 @@ const App = () => {
   const settingsPanelJSX = (
     <div className="flex-1 p-6 overflow-y-auto">
       <div className="max-w-4xl mx-auto space-y-6">
+        {/* UI Themes */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setActiveTab('themes')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setActiveTab('themes');
+            }
+          }}
+          className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 flex items-center justify-between gap-4 cursor-pointer transition-all duration-200 hover:border-[rgba(var(--accent-rgb),0.55)] hover:bg-white/[0.03] hover:shadow-[0_4px_20px_rgba(var(--accent-rgb),0.1)]"
+        >
+          <div>
+            <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
+              <Palette size={16} style={{ color: 'var(--accent)' }} /> UI Themes
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Choose any theme you like for Nitro Hub.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[rgba(var(--accent-rgb),0.35)] bg-[rgba(var(--accent-rgb),0.1)]" style={{ color: 'var(--accent)' }}>
+              Active: {uiTheme === 'cyberpunk' ? 'Cyberpunk' : (activeCustomTheme?.name || 'Nitro Hub')}
+            </span>
+            <ChevronRight size={16} className="text-slate-300" />
+          </div>
+        </div>
+
         {/* Window & System Tray Behavior */}
         <div className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 space-y-4">
           <div className="flex items-center justify-between">
@@ -3145,6 +3829,567 @@ const App = () => {
     </div>
   );
 
+  const builtInThemes = [
+    {
+      id: 'default',
+      name: 'Nitro Hub',
+      tag: 'Stealth Dark',
+      desc: 'Clean dark glass interface with customizable accent colors.',
+      builtIn: true,
+      radius: 'rounded',
+      font: 'sans',
+      logoEffect: 'breathe',
+      accent: accentColor,
+      secondaryAccent: accentColor,
+      bg: '#030508',
+      subtitle: 'PERFORMANCE CONTROL',
+    },
+    {
+      id: 'cyberpunk',
+      name: 'Cyberpunk',
+      tag: '2077 HUD',
+      desc: 'High-contrast black, yellow, and red tactical HUD.',
+      builtIn: true,
+      radius: 'square',
+      font: 'mono',
+      logoEffect: 'glitch',
+      accent: cyberAccent,
+      secondaryAccent: '#ff003c',
+      bg: '#040406',
+      subtitle: '// PERFORMANCE_CONTROL',
+    },
+  ];
+
+  const allInstalledThemes = [
+    ...builtInThemes,
+    ...installedCustomThemes.map(t => ({ ...t, builtIn: false })),
+  ].sort((a, b) => (a.id === uiTheme ? -1 : b.id === uiTheme ? 1 : 0));
+
+  const sortedBrowseThemes = [...browseThemes].sort((a, b) => {
+    if (browseFilter === 'downloads') return (b.downloads || 0) - (a.downloads || 0);
+    if (browseFilter === 'updated') {
+      return new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime();
+    }
+    return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+  });
+
+  const renderThemeCard = (theme, listMode = 'installed') => {
+    const isActive = uiTheme === theme.id;
+    const isCyberCard = theme.id === 'cyberpunk';
+    const isSquareCard = theme.radius === 'square' || isCyberCard;
+    const isGlitchCard = theme.logoEffect === 'glitch' || isCyberCard;
+    const isMonoCard = theme.font === 'mono' || isCyberCard;
+    const cardAccent = isCyberCard
+      ? cyberAccent
+      : theme.id === 'default'
+      ? accentColor
+      : (customThemeAccents[theme.id] || theme.accent || '#00e5ff');
+    const cardAccentRgb = hexToRgbTuple(cardAccent);
+    const cardSecondary = isCyberCard ? '#ff003c' : (theme.secondaryAccent || cardAccent);
+    const cardBg = isCyberCard ? '#040406' : (theme.bg || '#030508');
+    const isHovered = hoveredThemeId === `${listMode}:${theme.id}`;
+    const previewSquare = isHovered && isSquareCard;
+    const previewRounded = isHovered && !isSquareCard;
+
+    const installedMatch = installedCustomThemes.find(t => t.id === theme.id);
+    const isInstalled = theme.builtIn || Boolean(installedMatch);
+    const hasUpdate = Boolean(
+      listMode === 'browse' &&
+      installedMatch &&
+      theme.version &&
+      compareThemeVersions(theme.version, installedMatch.version) > 0
+    );
+    const isDownloading = downloadingThemeId === theme.id;
+
+    return (
+      <ThemeCard3D
+        key={`${listMode}:${theme.id}`}
+        isActive={isActive}
+        onMouseEnter={() => setHoveredThemeId(`${listMode}:${theme.id}`)}
+        onMouseLeave={() => setHoveredThemeId(prev => (prev === `${listMode}:${theme.id}` ? null : prev))}
+        glowRgb={cardAccentRgb}
+        className={previewSquare ? 'theme-preview-cyber' : previewRounded ? 'theme-preview-default' : ''}
+        style={
+          previewSquare
+            ? {
+                borderRadius: '3px',
+                borderColor: cardAccent,
+                backgroundColor: 'rgba(7, 7, 10, 0.96)',
+                boxShadow: `0 0 24px rgba(${cardAccentRgb}, 0.25), 2px 0 0 ${cardSecondary}88`,
+              }
+            : previewRounded
+            ? {
+                borderRadius: '16px',
+                borderColor: cardAccent,
+                backgroundColor: 'rgba(7, 11, 18, 0.96)',
+                boxShadow: `0 0 24px rgba(${cardAccentRgb}, 0.25)`,
+              }
+            : undefined
+        }
+      >
+        {/* Startup Animation Snapshot Preview */}
+        <div
+          className="relative h-64 w-full border-b border-white/10 flex flex-col items-center justify-center overflow-hidden p-4"
+          style={{ backgroundColor: cardBg }}
+        >
+          <div
+            className="absolute inset-0 opacity-20 pointer-events-none"
+            style={{
+              backgroundImage: isSquareCard
+                ? `linear-gradient(rgba(${cardAccentRgb},0.18) 1px, transparent 1px), linear-gradient(90deg, ${cardSecondary}2e 1px, transparent 1px)`
+                : `linear-gradient(rgba(${cardAccentRgb},0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(${cardAccentRgb},0.22) 1px, transparent 1px)`,
+              backgroundSize: '28px 28px',
+            }}
+          />
+
+          <span
+            className={`absolute top-3 left-3 z-20 px-2.5 py-0.5 text-[10px] font-bold tracking-wider border ${
+              isSquareCard
+                ? 'font-mono'
+                : 'rounded-full bg-black/75 border-white/20 text-slate-200'
+            }`}
+            style={
+              isSquareCard
+                ? {
+                    backgroundColor: `rgba(${cardAccentRgb}, 0.14)`,
+                    borderColor: `rgba(${cardAccentRgb}, 0.5)`,
+                    color: cardAccent,
+                  }
+                : undefined
+            }
+          >
+            {theme.tag || (theme.version ? `v${theme.version}` : 'Theme')}
+          </span>
+
+          {listMode === 'browse' && typeof theme.downloads === 'number' && (
+            <span className="absolute top-3 right-3 z-20 px-2 py-0.5 rounded-full bg-black/75 border border-white/15 text-[10px] font-medium text-slate-300 flex items-center gap-1">
+              <Download size={10} /> {theme.downloads}
+            </span>
+          )}
+
+          <div className="relative z-10 flex flex-col items-center pointer-events-none">
+            {isGlitchCard ? (
+              <div className="relative flex items-center justify-center px-8 py-2 overflow-visible" style={{ height: 112 }}>
+                <div className="cyber-disintegrate-base h-full flex items-center justify-center">
+                  <NitroLogoSvg mode={theme.logoMode || 'Performance'} brand={activeBrand} style={{ height: '100%' }} animated={false} />
+                </div>
+                <div className="cyber-glitch-slice-red absolute inset-0 flex items-center justify-center pointer-events-none" aria-hidden="true">
+                  <NitroLogoSvg mode={theme.logoMode || 'Performance'} brand={activeBrand} style={{ height: '100%' }} animated={false} />
+                </div>
+                <div className="cyber-glitch-slice-yellow absolute inset-0 flex items-center justify-center pointer-events-none" aria-hidden="true">
+                  <NitroLogoSvg mode={theme.logoMode || 'Performance'} brand={activeBrand} style={{ height: '100%' }} animated={false} />
+                </div>
+                {[
+                  { top: '16%', left: '14%', w: 6, h: 3, dx: '-18px', dy: '-10px', c: cardAccent, d: '0.1s' },
+                  { top: '24%', right: '12%', w: 7, h: 2, dx: '20px', dy: '-8px', c: cardSecondary, d: '0.15s' },
+                  { top: '42%', left: '6%', w: 8, h: 3, dx: '-24px', dy: '3px', c: cardSecondary, d: '0.25s' },
+                  { top: '48%', right: '6%', w: 5, h: 5, dx: '22px', dy: '4px', c: cardAccent, d: '0.2s' },
+                  { top: '66%', left: '14%', w: 5, h: 5, dx: '-16px', dy: '12px', c: cardAccent, d: '0.35s' },
+                  { top: '72%', right: '16%', w: 9, h: 2, dx: '18px', dy: '14px', c: cardSecondary, d: '0.3s' },
+                ].map((s, idx) => (
+                  <span
+                    key={idx}
+                    className="cyber-shard absolute pointer-events-none"
+                    style={{
+                      top: s.top,
+                      left: s.left,
+                      right: s.right,
+                      width: s.w,
+                      height: s.h,
+                      backgroundColor: s.c,
+                      '--dx': s.dx,
+                      '--dy': s.dy,
+                      animationDelay: s.d,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div style={{ height: 96 }}>
+                <NitroLogoSvg mode={theme.logoMode || 'Balanced'} brand={activeBrand} style={{ height: '100%' }} />
+              </div>
+            )}
+
+            <div className="mt-3 text-center">
+              <div
+                className={`text-lg leading-none tracking-[0.28em] font-extralight text-white ${isMonoCard ? 'font-mono' : ''}`}
+                style={isGlitchCard ? { textShadow: `2px 0 0 ${cardSecondary}, -2px 0 0 ${cardAccent}` } : undefined}
+              >
+                NITRO<span className="font-black" style={{ color: cardAccent }}>HUB</span>
+              </div>
+              <div
+                className={`text-[8px] tracking-[0.36em] mt-1 font-bold ${isMonoCard ? 'font-mono' : 'text-slate-400'}`}
+                style={isMonoCard ? { color: cardSecondary } : undefined}
+              >
+                {theme.subtitle || (isMonoCard ? '// PERFORMANCE_CONTROL' : 'PERFORMANCE CONTROL')}
+              </div>
+            </div>
+
+            <div className="mt-3 w-28 h-1 bg-white/10 overflow-hidden rounded-full">
+              <div
+                className="h-full w-3/4"
+                style={{
+                  background: isSquareCard ? `linear-gradient(90deg, ${cardSecondary} 0%, ${cardAccent} 100%)` : cardAccent,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Card Body */}
+        <div className="relative z-10 p-4 flex-1 flex flex-col justify-between gap-3">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h4
+                className={`text-sm font-bold truncate ${isMonoCard && isHovered ? 'font-mono' : 'text-white'}`}
+                style={previewSquare ? { color: cardAccent } : undefined}
+              >
+                {theme.name}
+              </h4>
+              {theme.author && (
+                <span className="text-[10px] text-slate-500 shrink-0">by {theme.author}</span>
+              )}
+            </div>
+            <p className={`text-xs mt-1 leading-relaxed ${previewSquare ? 'text-slate-300 font-mono' : 'text-slate-400'}`}>
+              {theme.desc}
+            </p>
+          </div>
+
+          <div className={`flex items-center gap-2 pt-2 border-t ${previewSquare ? 'border-white/15' : 'border-white/10'}`}>
+            {listMode === 'installed' ? (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  className={`flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                    previewSquare
+                      ? isActive
+                        ? 'font-mono'
+                        : 'font-mono'
+                      : isActive
+                      ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-300'
+                      : 'bg-white/[0.02] border-white/10 text-slate-500'
+                  }`}
+                  style={
+                    previewSquare
+                      ? isActive
+                        ? { backgroundColor: `rgba(${cardAccentRgb}, 0.15)`, borderColor: cardAccent, color: cardAccent }
+                        : { backgroundColor: `${cardSecondary}1a`, borderColor: `${cardSecondary}77`, color: cardSecondary }
+                      : undefined
+                  }
+                >
+                  {isActive ? 'Active' : 'Inactive'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isActive}
+                  onClick={() => handleUiThemeChange(theme.id)}
+                  className={`flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold transition-all ${
+                    previewSquare
+                      ? isActive
+                        ? 'font-mono cursor-not-allowed'
+                        : 'font-mono text-white hover:brightness-110'
+                      : isActive
+                      ? 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                      : 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white hover:brightness-110'
+                  }`}
+                  style={
+                    previewSquare
+                      ? isActive
+                        ? { backgroundColor: `rgba(${cardAccentRgb}, 0.1)`, borderColor: `rgba(${cardAccentRgb}, 0.35)`, color: cardAccent, opacity: 0.7 }
+                        : { backgroundColor: `rgba(${cardAccentRgb}, 0.16)`, borderColor: cardAccent, color: cardAccent, boxShadow: `2px 0 0 ${cardSecondary}aa` }
+                      : previewRounded && !isActive
+                      ? { backgroundColor: `rgba(${cardAccentRgb}, 0.16)`, borderColor: cardAccent }
+                      : undefined
+                  }
+                >
+                  {isActive ? 'Applied' : 'Apply'}
+                </button>
+                {!theme.builtIn && (
+                  <button
+                    type="button"
+                    title="Uninstall Theme"
+                    onClick={() => handleDeleteTheme(theme)}
+                    className="p-2 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400 hover:border-red-500/60 hover:text-red-400 transition-all shrink-0"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  className="flex-1 py-2 px-2.5 rounded-lg border border-white/10 bg-white/[0.02] text-xs font-semibold text-slate-400 flex items-center justify-center gap-1.5"
+                >
+                  {hasUpdate ? 'Update Ready' : isInstalled ? 'Downloaded' : `v${theme.version || '1.0.0'}`}
+                </button>
+                {hasUpdate || !isInstalled ? (
+                  <button
+                    type="button"
+                    disabled={isDownloading}
+                    onClick={() => handleDownloadTheme(theme)}
+                    className="flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white hover:brightness-110 disabled:opacity-60"
+                  >
+                    <Download size={13} />
+                    {isDownloading ? 'Saving...' : hasUpdate ? 'Update' : 'Download'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isActive}
+                    onClick={() => handleUiThemeChange(theme.id)}
+                    className={`flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold transition-all ${
+                      isActive
+                        ? 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                        : 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white hover:brightness-110'
+                    }`}
+                  >
+                    {isActive ? 'Applied' : 'Apply'}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </ThemeCard3D>
+    );
+  };
+
+  const themesPanelJSX = (
+    <div className="flex-1 p-6 overflow-y-auto">
+      <div className="w-full space-y-5">
+        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6 flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
+              <Palette size={16} style={{ color: 'var(--accent)' }} /> Themes
+            </h3>
+            <p className="text-xs font-medium text-slate-300 mt-1">
+              Choose any theme you like from the options below.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="inline-flex rounded-xl bg-black/50 border border-white/10 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setThemesSubTab('installed')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold tracking-wider transition-all ${
+                  themesSubTab === 'installed'
+                    ? 'bg-[rgba(var(--accent-rgb),0.18)] border border-[var(--accent)] text-white'
+                    : 'border border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                Installed ({allInstalledThemes.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setThemesSubTab('browse');
+                  fetchBrowseThemes();
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold tracking-wider transition-all ${
+                  themesSubTab === 'browse'
+                    ? 'bg-[rgba(var(--accent-rgb),0.18)] border border-[var(--accent)] text-white'
+                    : 'border border-transparent text-slate-400 hover:text-white'
+                }`}
+              >
+                Browse
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className="px-4 py-2 rounded-lg border border-white/15 bg-white/5 hover:border-[var(--accent)] text-xs font-semibold text-white tracking-wider transition-all"
+            >
+              Back to Settings
+            </button>
+          </div>
+        </div>
+
+        {themesSubTab === 'installed' ? (
+          <>
+            {/* Interface Accent Color */}
+            <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 px-5 py-4 flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-3">
+                <Palette size={16} style={{ color: 'var(--accent)' }} />
+                <div>
+                  <h3 className="text-xs font-black text-white tracking-widest">Interface Accent Color</h3>
+                  <p className="text-xs font-medium text-slate-300 tracking-wide">
+                    {isCyberpunk
+                      ? 'Select a Cyberpunk HUD accent palette'
+                      : activeCustomTheme
+                      ? `Customize accent color for ${activeCustomTheme.name}`
+                      : 'Customize gauges, sliders, and ambient glow'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {isCyberpunk ? (
+                  <>
+                    {CYBERPUNK_PALETTES.map(p => {
+                      const selected = cyberAccent.toLowerCase() === p.hex.toLowerCase();
+                      return (
+                        <button
+                          key={p.hex}
+                          type="button"
+                          title={p.name}
+                          onClick={() => handleCyberAccentChange(p.hex)}
+                          className={`w-6 h-6 border-2 transition-transform hover:scale-110 ${selected ? 'border-white scale-110' : 'border-white/25'}`}
+                          style={{
+                            backgroundColor: p.hex,
+                            boxShadow: selected ? `0 0 10px ${p.hex}` : 'none',
+                          }}
+                        />
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => handleCyberAccentChange('#fcee09')}
+                      className="ml-1 px-2.5 py-1 bg-black/50 border border-white/20 text-[10px] font-mono font-medium tracking-wider text-white hover:border-[#fcee09]"
+                    >
+                      Default
+                    </button>
+                  </>
+                ) : activeCustomTheme ? (
+                  <>
+                    {(activeCustomTheme.palettes?.length ? activeCustomTheme.palettes : ACCENT_PRESETS).map(p => {
+                      const currentHex = customThemeAccents[activeCustomTheme.id] || activeCustomTheme.accent || '#00e5ff';
+                      const selected = currentHex.toLowerCase() === p.hex.toLowerCase();
+                      return (
+                        <button
+                          key={p.hex}
+                          type="button"
+                          title={p.name}
+                          onClick={() => handleCustomAccentChange(activeCustomTheme.id, p.hex)}
+                          className={`w-6 h-6 ${activeCustomTheme.radius === 'square' ? '' : 'rounded-full'} border-2 transition-transform hover:scale-110 ${selected ? 'border-white scale-110' : 'border-white/20'}`}
+                          style={{ backgroundColor: p.hex, boxShadow: selected ? `0 0 10px ${p.hex}` : 'none' }}
+                        />
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => handleCustomAccentChange(activeCustomTheme.id, activeCustomTheme.accent || '#00e5ff')}
+                      className="ml-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40"
+                    >
+                      Default
+                    </button>
+                    {activeCustomTheme.allowCustomColor !== false && (
+                      <label className="relative cursor-pointer" title="Custom Color">
+                        <div className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40">
+                          Custom
+                        </div>
+                        <input
+                          type="color"
+                          value={customThemeAccents[activeCustomTheme.id] || activeCustomTheme.accent || '#00e5ff'}
+                          onChange={(e) => handleCustomAccentChange(activeCustomTheme.id, e.target.value)}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {ACCENT_PRESETS.map(p => (
+                      <button
+                        key={p.hex}
+                        type="button"
+                        title={p.name}
+                        onClick={() => handleAccentChange(p.hex)}
+                        className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${accentColor.toLowerCase() === p.hex.toLowerCase() ? 'border-white scale-110' : 'border-white/20'}`}
+                        style={{ backgroundColor: p.hex, boxShadow: accentColor.toLowerCase() === p.hex.toLowerCase() ? `0 0 10px ${p.hex}` : 'none' }}
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => handleAccentChange('#00e5ff')}
+                      className="ml-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40"
+                    >
+                      Default
+                    </button>
+                    <label className="relative cursor-pointer" title="Custom Color">
+                      <div className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40">
+                        Custom
+                      </div>
+                      <input type="color" value={accentColor} onChange={(e) => handleAccentChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
+                    </label>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,305px))] gap-5">
+              {allInstalledThemes.map(theme => renderThemeCard(theme, 'installed'))}
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Browse Filters */}
+            <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 px-5 py-3.5 flex items-center justify-between flex-wrap gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-slate-400 tracking-wider mr-1">Sort by:</span>
+                {[
+                  { id: 'newest', label: 'Newest' },
+                  { id: 'updated', label: 'Last Updated' },
+                  { id: 'downloads', label: 'Most Downloaded' },
+                ].map(f => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setBrowseFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all ${
+                      browseFilter === f.id
+                        ? 'bg-[rgba(var(--accent-rgb),0.18)] border-[var(--accent)] text-white'
+                        : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={browseLoading}
+                onClick={fetchBrowseThemes}
+                className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 hover:border-[var(--accent)] text-xs font-semibold text-white flex items-center gap-1.5 transition-all disabled:opacity-60"
+              >
+                <RefreshCw size={12} className={browseLoading ? 'animate-spin' : ''} />
+                {browseLoading ? 'Fetching...' : 'Refresh'}
+              </button>
+            </div>
+
+            {browseLoading ? (
+              <div className="bg-[#070b12]/70 rounded-2xl border border-white/10 p-10 text-center text-xs text-slate-400">
+                Fetching themes from GitHub...
+              </div>
+            ) : browseError ? (
+              <div className="bg-[#070b12]/70 rounded-2xl border border-white/10 p-8 text-center space-y-3">
+                <p className="text-xs text-slate-300">
+                  Could not load online themes ({browseError}). Installed themes remain available offline.
+                </p>
+                <button
+                  type="button"
+                  onClick={fetchBrowseThemes}
+                  className="px-4 py-2 rounded-lg border border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.15)] text-xs font-semibold text-white hover:brightness-110"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : sortedBrowseThemes.length === 0 ? (
+              <div className="bg-[#070b12]/70 rounded-2xl border border-white/10 p-10 text-center text-xs text-slate-400">
+                No themes found in the GitHub catalog yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,305px))] gap-5">
+                {sortedBrowseThemes.map(theme => renderThemeCard(theme, 'browse'))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+
   const tabContent = {
     home: homePanelJSX,
     scenario: scenarioPanelJSX,
@@ -3153,12 +4398,18 @@ const App = () => {
     powerboot: powerBootPanelJSX,
     monitoring: monitoringPanelJSX,
     settings: settingsPanelJSX,
+    themes: themesPanelJSX,
   };
 
   return (
     <div
-      className="h-screen w-full bg-[#030508] text-white flex flex-col font-sans select-none overflow-hidden relative"
-      style={{ '--accent': accentColor, '--accent-rgb': accentRgb }}
+      data-theme={uiTheme}
+      className={`h-screen w-full bg-[#030508] text-white flex flex-col select-none overflow-hidden relative ${activeCustomTheme?.font === 'mono' ? 'font-mono' : 'font-sans'}`}
+      style={{
+        '--accent': effectiveAccent,
+        '--accent-rgb': effectiveAccentRgb,
+        ...(activeCustomTheme?.bg ? { backgroundColor: activeCustomTheme.bg } : {}),
+      }}
     >
       {/* FUTURISTIC AMBIENT BACKGROUND (zero-cost radial gradients, no heavy GPU blur) */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
@@ -3181,16 +4432,18 @@ const App = () => {
           className="orb-float-3 absolute rounded-full"
           style={{
             width: 400, height: 400, top: '36%', left: '46%',
-            background: `radial-gradient(circle, rgba(56, 189, 248, 0.08) 0%, transparent 65%)`,
+            background: isCyberpunk
+              ? 'radial-gradient(circle, rgba(255, 0, 60, 0.11) 0%, transparent 65%)'
+              : 'radial-gradient(circle, rgba(56, 189, 248, 0.08) 0%, transparent 65%)',
           }}
         />
       </div>
 
       {/* ── SPLASH SCREEN ── */}
       {splashVisible && (
-        <div style={{
+        <div className="nitro-splash" style={{
           position: 'fixed', inset: 0, zIndex: 9999,
-          background: '#030508',
+          background: isCyberpunk ? '#040406' : (activeCustomTheme?.bg || '#030508'),
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
           opacity: splashFading ? 0 : 1,
           transition: 'opacity 0.55s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -3198,17 +4451,76 @@ const App = () => {
         }}>
           <div className="bg-grid absolute inset-0 opacity-[0.06]" />
           <div className="relative z-10 flex flex-col items-center splash-reveal">
-            <NitroLogoSvg mode="Balanced" brand={activeBrand} style={{ height: 'clamp(140px, 24vh, 220px)' }} />
+            {(isCyberpunk || activeCustomTheme?.logoEffect === 'glitch') ? (
+              <div className="relative flex items-center justify-center px-10 py-6 overflow-visible" style={{ height: 'clamp(170px, 28vh, 250px)' }}>
+                {/* Base logo (no clip-path on rest frames so glow isn't boxed) */}
+                <div className="cyber-disintegrate-base h-full flex items-center justify-center">
+                  <NitroLogoSvg mode={activeCustomTheme?.logoMode || activeOperatingMode} brand={activeBrand} style={{ height: '100%' }} animated={false} />
+                </div>
+                {/* Red horizontal slice glitch layer */}
+                <div className="cyber-glitch-slice-red absolute inset-0 flex items-center justify-center pointer-events-none" aria-hidden="true">
+                  <NitroLogoSvg mode={activeCustomTheme?.logoMode || activeOperatingMode} brand={activeBrand} style={{ height: '100%' }} animated={false} />
+                </div>
+                {/* Yellow horizontal slice glitch layer */}
+                <div className="cyber-glitch-slice-yellow absolute inset-0 flex items-center justify-center pointer-events-none" aria-hidden="true">
+                  <NitroLogoSvg mode={activeCustomTheme?.logoMode || activeOperatingMode} brand={activeBrand} style={{ height: '100%' }} animated={false} />
+                </div>
+                {/* Disintegrating pixel shards */}
+                {[
+                  { top: '18%', left: '22%', w: 10, h: 4, dx: '-28px', dy: '-14px', c: effectiveAccent, d: '0.1s' },
+                  { top: '28%', right: '18%', w: 12, h: 3, dx: '32px', dy: '-10px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.15s' },
+                  { top: '42%', left: '12%', w: 14, h: 5, dx: '-38px', dy: '4px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.25s' },
+                  { top: '48%', right: '10%', w: 9, h: 9, dx: '36px', dy: '6px', c: effectiveAccent, d: '0.2s' },
+                  { top: '62%', left: '20%', w: 8, h: 8, dx: '-24px', dy: '18px', c: effectiveAccent, d: '0.35s' },
+                  { top: '68%', right: '24%', w: 16, h: 3, dx: '28px', dy: '22px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.3s' },
+                  { top: '34%', left: '44%', w: 7, h: 7, dx: '-18px', dy: '-26px', c: effectiveAccent, d: '0.45s' },
+                  { top: '56%', left: '52%', w: 11, h: 4, dx: '22px', dy: '26px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.5s' },
+                  { top: '22%', left: '55%', w: 6, h: 6, dx: '18px', dy: '-22px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.6s' },
+                  { top: '74%', left: '38%', w: 12, h: 4, dx: '-20px', dy: '28px', c: effectiveAccent, d: '0.55s' },
+                ].map((s, idx) => (
+                  <span
+                    key={idx}
+                    className="cyber-shard absolute pointer-events-none"
+                    style={{
+                      top: s.top,
+                      left: s.left,
+                      right: s.right,
+                      width: s.w,
+                      height: s.h,
+                      backgroundColor: s.c,
+                      '--dx': s.dx,
+                      '--dy': s.dy,
+                      animationDelay: s.d,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <NitroLogoSvg mode={activeCustomTheme?.logoMode || activeOperatingMode} brand={activeBrand} style={{ height: 'clamp(140px, 24vh, 220px)' }} />
+            )}
             <div className="mt-7 text-center">
-              <div className="text-[36px] leading-none tracking-[0.34em] font-extralight text-white">
+              <div className={`text-[36px] leading-none tracking-[0.34em] font-extralight text-white ${(isCyberpunk || activeCustomTheme?.font === 'mono') ? 'font-mono cyber-text-glitch' : ''}`}>
                 NITRO<span className="font-black" style={{ color: 'var(--accent)' }}>HUB</span>
               </div>
-              <div className="text-[10px] tracking-[0.46em] text-slate-400 mt-2 font-bold">
-                PERFORMANCE CONTROL
+              <div
+                className={`text-[10px] tracking-[0.46em] mt-2 font-bold ${(isCyberpunk || activeCustomTheme?.font === 'mono') ? 'font-mono cyber-subtext-glitch' : 'text-slate-400'}`}
+                style={isCyberpunk ? { color: '#ff003c' } : (activeCustomTheme?.secondaryAccent ? { color: activeCustomTheme.secondaryAccent } : undefined)}
+              >
+                {activeCustomTheme?.subtitle || (isCyberpunk ? '// PERFORMANCE_CONTROL' : 'PERFORMANCE CONTROL')}
               </div>
             </div>
             <div className="mt-7 w-48 h-1 rounded-full bg-white/10 overflow-hidden">
-              <div className="h-full rounded-full splash-bar" style={{ backgroundColor: 'var(--accent)', boxShadow: '0 0 12px var(--accent)' }} />
+              <div
+                className="h-full rounded-full splash-bar"
+                style={{
+                  background: isCyberpunk
+                    ? 'linear-gradient(90deg, #ff003c 0%, #fcee09 100%)'
+                    : activeCustomTheme?.secondaryAccent
+                    ? `linear-gradient(90deg, ${activeCustomTheme.secondaryAccent} 0%, var(--accent) 100%)`
+                    : 'var(--accent)',
+                  boxShadow: isCyberpunk ? '0 0 14px rgba(252,238,9,0.75)' : '0 0 12px var(--accent)',
+                }}
+              />
             </div>
           </div>
         </div>
@@ -3296,15 +4608,15 @@ const App = () => {
       />
 
       {/* TOP NAV / TITLE BAR */}
-      <div className="relative z-10 bg-[#05080f]/90 border-b border-white/10 flex items-stretch shrink-0" style={{ minHeight: 50, WebkitAppRegion: 'drag' }}>
-        <div className="flex items-center px-4 border-r border-white/10 shrink-0" style={{ WebkitAppRegion: 'no-drag' }}>
+      <div className={`nitro-header relative z-10 border-b flex items-stretch shrink-0 ${isCyberpunk ? 'bg-[#050508]/95 border-[#fcee09]/25' : 'bg-[#05080f]/90 border-white/10'}`} style={{ minHeight: 50, WebkitAppRegion: 'drag' }}>
+        <div className={`flex items-center px-4 border-r shrink-0 ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`} style={{ WebkitAppRegion: 'no-drag' }}>
           <NitroLogoSvg mode={activeOperatingMode} brand={activeBrand} height={28} animated={false} />
         </div>
         <nav className="flex items-stretch" style={{ WebkitAppRegion: 'no-drag' }}>
           {[
             { id: 'home', label: 'Home' },
             { id: 'scenario', label: 'Scenario' },
-            { id: 'profiles', label: 'Profile' },
+            { id: 'profiles', label: 'Games Profile' },
             { id: 'personal', label: 'Lighting' },
             { id: 'powerboot', label: 'Power & boot' },
             { id: 'monitoring', label: 'Monitoring' },
@@ -3312,7 +4624,7 @@ const App = () => {
           ].map(t => (
             <NavTab key={t.id} id={t.id} label={t.label} activeTab={activeTab} onSelect={setActiveTab} />
           ))}
-          <div className="flex items-center gap-2 px-4 border-l border-white/10">
+          <div className={`flex items-center gap-2 px-4 border-l ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
             <button onClick={() => window.electron?.send('launch-nvidia')} title="Open NVIDIA App"
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-emerald-950/30 hover:border-emerald-400/60 transition-all">
               <img src={imgNvidia} alt="NVIDIA App" className="h-4 w-auto object-contain" />
@@ -3328,25 +4640,49 @@ const App = () => {
             )}
           </div>
         </nav>
-        <div className="ml-auto flex items-center gap-1.5 px-3 border-l border-white/10" style={{ WebkitAppRegion: 'no-drag' }}>
-          <button onClick={() => window.electron?.send('window-minimize')} className="p-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[var(--accent)] transition-all text-slate-300 hover:text-white"><Minus size={13} /></button>
-          <button onClick={() => window.electron?.send('window-maximize')} className="p-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[var(--accent)] transition-all text-slate-300 hover:text-white"><Square size={11} /></button>
-          <button onClick={handleCloseAction} className="p-1.5 rounded-lg border border-red-900/50 bg-white/5 hover:border-red-500 hover:bg-red-700/30 transition-all text-red-400"><X size={13} /></button>
+        <div className={`nitro-window-controls no-cyber-glitch ml-auto flex items-center gap-1.5 px-3 border-l ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`} style={{ WebkitAppRegion: 'no-drag' }}>
+          <button
+            onClick={() => window.electron?.send('window-minimize')}
+            title="Minimize"
+            className={isCyberpunk
+              ? 'cyber-win-btn p-1.5 border border-[#fcee09]/35 bg-black/80 text-[#fcee09] hover:border-[#fcee09] hover:bg-[#fcee09]/15 transition-all'
+              : 'p-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[var(--accent)] transition-all text-slate-300 hover:text-white'}
+          >
+            <Minus size={13} />
+          </button>
+          <button
+            onClick={() => window.electron?.send('window-maximize')}
+            title="Maximize"
+            className={isCyberpunk
+              ? 'cyber-win-btn p-1.5 border border-[#fcee09]/35 bg-black/80 text-[#fcee09] hover:border-[#fcee09] hover:bg-[#fcee09]/15 transition-all'
+              : 'p-1.5 rounded-lg border border-white/10 bg-white/5 hover:border-[var(--accent)] transition-all text-slate-300 hover:text-white'}
+          >
+            <Square size={11} />
+          </button>
+          <button
+            onClick={handleCloseAction}
+            title="Close"
+            className={isCyberpunk
+              ? 'cyber-win-btn p-1.5 border border-[#ff003c]/60 bg-[#ff003c]/15 text-[#ff003c] hover:border-[#ff003c] hover:bg-[#ff003c]/30 transition-all'
+              : 'p-1.5 rounded-lg border border-red-900/50 bg-white/5 hover:border-red-500 hover:bg-red-700/30 transition-all text-red-400'}
+          >
+            <X size={13} />
+          </button>
         </div>
       </div>
 
       {/* MAIN */}
-      <div className="relative z-10 flex flex-1 overflow-hidden">
+      <div className="nitro-main relative z-10 flex flex-1 overflow-hidden">
         <div key={activeTab} className="flex-1 flex overflow-hidden" style={{ animation: 'page-enter 180ms ease both' }}>
           {tabContent[activeTab] ?? homePanelJSX}
         </div>
 
         {/* RIGHT SIDEBAR */}
-        <div className="w-[210px] shrink-0 border-l border-white/10 bg-[#05080f]/80 flex flex-col overflow-y-auto">
+        <div className={`nitro-sidebar cyber-sidebar w-[210px] shrink-0 border-l flex flex-col overflow-y-auto overflow-x-hidden ${isCyberpunk ? 'border-[#fcee09]/25 bg-[#050508]/90' : 'border-white/10 bg-[#05080f]/80'}`}>
           {/* Mode dropdown */}
-          <div className="border-b border-white/10">
+          <div className={`border-b ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
             <button onClick={() => setSidebarDrop(v => v === 'mode' ? null : 'mode')}
-              className="px-4 py-3.5 flex items-center justify-between w-full hover:bg-white/5 transition-all">
+              className={`px-4 py-3.5 flex items-center justify-between w-full transition-all ${isCyberpunk ? 'hover:bg-[#fcee09]/[0.08] border-l-2 border-transparent hover:border-[#fcee09]' : 'hover:bg-white/5'}`}>
               <div className="flex items-center gap-2 text-xs font-medium text-white tracking-wider">
                 <LayoutDashboard size={14} style={{ color: 'var(--accent)' }} /> Mode
               </div>
@@ -3381,9 +4717,9 @@ const App = () => {
           </div>
 
           {/* Fan dropdown */}
-          <div className="border-b border-white/10">
+          <div className={`border-b ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
             <button onClick={() => setSidebarDrop(v => v === 'fan' ? null : 'fan')}
-              className="px-4 py-3.5 flex items-center justify-between w-full hover:bg-white/5 transition-all">
+              className={`px-4 py-3.5 flex items-center justify-between w-full transition-all ${isCyberpunk ? 'hover:bg-[#ff003c]/[0.08] border-l-2 border-transparent hover:border-[#ff003c]' : 'hover:bg-white/5'}`}>
               <div className="flex items-center gap-2 text-xs font-medium text-white tracking-wider">
                 <Fan size={14} style={{ color: 'var(--accent)' }} /> Fan
               </div>
@@ -3413,29 +4749,31 @@ const App = () => {
           </div>
 
           {/* Monitoring mini stats */}
-          <div className="border-b border-white/10 p-4">
+          <div className={`border-b p-4 ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
             <div className="flex items-center justify-between mb-3">
-              <span className="text-[11px] font-black text-white tracking-widest">Monitoring</span>
+              <span className={`text-[11px] font-black tracking-widest ${isCyberpunk ? 'font-mono text-[#ff003c]' : 'text-white'}`}>
+                {isCyberpunk ? '// TELEMETRY' : 'Monitoring'}
+              </span>
               <Settings size={11} className="text-slate-500" />
             </div>
             <div className="grid grid-cols-3 gap-1.5 text-center">
               {[
-                { label: 'GPU', value: gpuLoad, unit: '%' },
-                { label: 'GPU', value: telemetry?.gpuAsleep ? '—' : gpuTemp, unit: '°C' },
-                { label: 'CPU', value: cpuLoad, unit: '%' },
-                { label: 'CPU', value: cpuTemp, unit: '°C' },
-                { label: 'System', value: sysTemp, unit: '°C' },
-                { label: 'RAM', value: telemetry?.ramUsage || 0, unit: '%' },
+                { label: isCyberpunk ? 'GPU_USE' : 'GPU', value: gpuLoad, unit: '%' },
+                { label: isCyberpunk ? 'GPU_TMP' : 'GPU', value: telemetry?.gpuAsleep ? '—' : gpuTemp, unit: '°C' },
+                { label: isCyberpunk ? 'CPU_USE' : 'CPU', value: cpuLoad, unit: '%' },
+                { label: isCyberpunk ? 'CPU_TMP' : 'CPU', value: cpuTemp, unit: '°C' },
+                { label: isCyberpunk ? 'SYS_TMP' : 'System', value: sysTemp, unit: '°C' },
+                { label: isCyberpunk ? 'MEM_USE' : 'RAM', value: telemetry?.ramUsage || 0, unit: '%' },
               ].map((item, i) => (
-                <div key={i} className="bg-black/40 rounded-lg p-2 border border-white/10">
-                  <div className="text-[15px] font-black text-white leading-none">{item.value}</div>
+                <div key={i} className={`bg-black/40 rounded-lg p-2 border ${isCyberpunk ? 'border-white/15 font-mono' : 'border-white/10'}`}>
+                  <div className="text-[17px] font-black text-white leading-none tabular-nums">{item.value}</div>
                   <div className="text-[11px] font-bold mt-0.5" style={{ color: 'var(--accent)' }}>{item.unit}</div>
-                  <div className="text-[10px] text-slate-400 mt-px whitespace-nowrap overflow-hidden">{item.label}</div>
+                  <div className="text-[9px] text-slate-400 mt-px whitespace-nowrap overflow-hidden tracking-tight">{item.label}</div>
                 </div>
               ))}
             </div>
-            <button onClick={() => setActiveTab('monitoring')} className="w-full mt-2 py-1 flex items-center justify-end text-xs text-slate-300 hover:text-white font-medium tracking-wider gap-1">
-              Details <ChevronRight size={9} />
+            <button onClick={() => setActiveTab('monitoring')} className={`w-full mt-2 py-1 flex items-center justify-end text-xs text-slate-300 hover:text-white font-medium tracking-wider gap-1 ${isCyberpunk ? 'font-mono' : ''}`}>
+              {isCyberpunk ? 'INSPECT' : 'Details'} <ChevronRight size={9} />
             </button>
           </div>
 
@@ -3569,11 +4907,11 @@ const App = () => {
           </div>
 
           {/* Status */}
-          <div className="mt-auto p-3 border-t border-white/10 w-full flex items-center justify-between">
+          <div className={`mt-auto p-3 border-t w-full flex items-center justify-between ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
             <div className="flex items-center gap-2">
-              <div className={`w-1.5 h-1.5 rounded-full ${serviceConnected ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-red-500'}`} />
-              <span className="text-[8px] font-bold text-white tracking-widest">
-                {serviceConnected ? 'Service Connected' : 'Service Offline'}
+              <div className={`w-1.5 h-1.5 rounded-full ${serviceConnected ? (isCyberpunk ? 'bg-[#fcee09] shadow-[0_0_8px_#fcee09]' : 'bg-emerald-400 shadow-[0_0_6px_#34d399]') : 'bg-[#ff003c] shadow-[0_0_8px_#ff003c]'}`} />
+              <span className={`text-[8px] font-bold tracking-widest ${isCyberpunk ? 'font-mono text-[#fcee09]' : 'text-white'}`}>
+                {serviceConnected ? (isCyberpunk ? 'SVC // ONLINE' : 'Service Connected') : (isCyberpunk ? 'SVC // OFFLINE' : 'Service Offline')}
               </span>
             </div>
             {showDebugButton && (
@@ -3644,6 +4982,196 @@ const App = () => {
         .modal-card { animation: modal-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
         .modal-card-exit { animation: modal-exit 180ms cubic-bezier(0.4, 0, 1, 1) both; }
         button:not(:disabled):active { transform: scale(0.97) !important; transition: transform 60ms ease !important; }
+        .cyber-chamfer {
+          clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+        }
+        .cyber-chamfer-sm {
+          clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+        }
+        .cyber-scanlines {
+          background-image: repeating-linear-gradient(
+            0deg,
+            rgba(252, 238, 9, 0.018) 0px,
+            rgba(252, 238, 9, 0.018) 1px,
+            transparent 1px,
+            transparent 4px
+          );
+        }
+        @keyframes cyber-ring-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+        .cyber-win-btn {
+          clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+        }
+        @keyframes cyber-disintegrate-base-kf {
+          0% { opacity: 1; transform: translate(0, 0) skewX(0deg); clip-path: none; }
+          8% { opacity: 1; transform: scale(1) translate(3px, -1px); clip-path: polygon(-40px -40px, calc(100% + 40px) -40px, calc(100% + 40px) 34%, -40px 34%, -40px 42%, calc(100% + 40px) 42%, calc(100% + 40px) calc(100% + 40px), -40px calc(100% + 40px)); }
+          14% { transform: translate(-2px, 1px); clip-path: none; }
+          28% { transform: translate(0, 0); clip-path: none; }
+          32% { transform: translate(4px, 0) skewX(-4deg); clip-path: polygon(-40px -40px, calc(100% + 40px) -40px, calc(100% + 40px) 60%, -40px 60%, -40px 68%, calc(100% + 40px) 68%, calc(100% + 40px) calc(100% + 40px), -40px calc(100% + 40px)); }
+          37% { transform: translate(-3px, 0) skewX(3deg); clip-path: none; }
+          42% { transform: translate(0, 0); clip-path: none; }
+          68% { transform: translate(0, 0); clip-path: none; }
+          71% { transform: translate(-4px, 1px) skewX(3deg); clip-path: inset(12% -40px 12% -40px); }
+          76% { transform: translate(2px, -1px); clip-path: none; }
+          100% { opacity: 1; transform: translate(0, 0) skewX(0deg); clip-path: none; }
+        }
+        @keyframes cyber-slice-red-kf {
+          0%, 26%, 40%, 66%, 78%, 100% { opacity: 0; transform: translate(0, 0); }
+          6% { opacity: 0.9; transform: translate(-10px, 0); clip-path: inset(16% -40px 58% -40px); filter: drop-shadow(3px 0 0 #ff003c); }
+          12% { opacity: 0.85; transform: translate(8px, -2px); clip-path: inset(56% -40px 18% -40px); filter: drop-shadow(-3px 0 0 #ff003c); }
+          31% { opacity: 0.95; transform: translate(-12px, 1px); clip-path: inset(30% -40px 42% -40px); filter: drop-shadow(4px 0 0 #ff003c); }
+          70% { opacity: 0.9; transform: translate(9px, 0); clip-path: inset(64% -40px 12% -40px); filter: drop-shadow(-3px 0 0 #ff003c); }
+        }
+        @keyframes cyber-slice-yellow-kf {
+          0%, 24%, 42%, 64%, 80%, 100% { opacity: 0; transform: translate(0, 0); }
+          9% { opacity: 0.85; transform: translate(10px, 1px); clip-path: inset(38% -40px 36% -40px); filter: drop-shadow(-3px 0 0 #fcee09) hue-rotate(48deg) brightness(1.3); }
+          34% { opacity: 0.9; transform: translate(11px, -1px); clip-path: inset(12% -40px 66% -40px); filter: drop-shadow(3px 0 0 #fcee09) hue-rotate(48deg) brightness(1.3); }
+          73% { opacity: 0.85; transform: translate(-9px, 1px); clip-path: inset(44% -40px 30% -40px); filter: drop-shadow(3px 0 0 #fcee09) hue-rotate(48deg) brightness(1.3); }
+        }
+        @keyframes cyber-shard-kf {
+          0% { opacity: 0; transform: translate(0, 0) scale(0.4); }
+          15% { opacity: 1; transform: translate(calc(var(--dx) * 0.4), calc(var(--dy) * 0.4)) scale(1.1); }
+          45% { opacity: 0.9; transform: translate(var(--dx), var(--dy)) scale(0.8); }
+          75% { opacity: 0.6; transform: translate(calc(var(--dx) * 1.3), calc(var(--dy) * 1.3)) scale(0.3); }
+          100% { opacity: 0; transform: translate(calc(var(--dx) * 1.5), calc(var(--dy) * 1.5)) scale(0); }
+        }
+        .cyber-disintegrate-base {
+          animation: cyber-disintegrate-base-kf 2.4s steps(1, end) infinite;
+          will-change: transform, clip-path, opacity;
+        }
+        .cyber-glitch-slice-red {
+          animation: cyber-slice-red-kf 2.4s steps(1, end) infinite;
+          will-change: transform, clip-path, opacity;
+        }
+        .cyber-glitch-slice-yellow {
+          animation: cyber-slice-yellow-kf 2.4s steps(1, end) infinite;
+          will-change: transform, clip-path, opacity;
+        }
+        .cyber-shard {
+          animation: cyber-shard-kf 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+          will-change: transform, opacity;
+        }
+        @keyframes cyber-text-glitch-kf {
+          0%, 100% { transform: translate(0, 0); text-shadow: 0 0 10px rgba(252,238,9,0.25); }
+          10% { transform: translate(-2px, 0) skewX(-4deg); text-shadow: 3px 0 0 #ff003c, -3px 0 0 #fcee09; }
+          13% { transform: translate(2px, 0) skewX(3deg); text-shadow: -3px 0 0 #ff003c, 3px 0 0 #fcee09; }
+          16% { transform: translate(0, 0); text-shadow: none; }
+          48% { transform: translate(0, 0); }
+          50% { transform: translate(3px, 1px) skewX(5deg); text-shadow: -3px 0 0 #ff003c, 2px 0 0 #fcee09; }
+          53% { transform: translate(-2px, -1px) skewX(-3deg); text-shadow: 2px 0 0 #ff003c; }
+          56% { transform: translate(0, 0); text-shadow: 0 0 10px rgba(252,238,9,0.25); }
+          82% { transform: translate(-1px, 0); text-shadow: 2px 0 0 #ff003c, -2px 0 0 #fcee09; }
+          85% { transform: translate(0, 0); text-shadow: 0 0 10px rgba(252,238,9,0.25); }
+        }
+        @keyframes cyber-status-flicker-kf {
+          0%, 44%, 48%, 52%, 86%, 90%, 100% { opacity: 1; }
+          46% { opacity: 0.35; }
+          50% { opacity: 0.7; }
+          88% { opacity: 0.45; }
+        }
+        .cyber-text-glitch {
+          animation: cyber-text-glitch-kf 1.65s steps(1, end) both;
+          will-change: transform;
+        }
+        .cyber-subtext-glitch {
+          animation: cyber-status-flicker-kf 1.65s steps(1, end) both;
+        }
+        .cyber-status-flicker {
+          animation: cyber-status-flicker-kf 4.2s steps(1, end) infinite;
+          will-change: opacity;
+        }
+        @keyframes cyber-btn-glitch-kf {
+          0% { transform: translate(0, 0); box-shadow: 0 0 0 transparent; }
+          25% { transform: translate(-1.5px, 0.5px); box-shadow: 2px 0 0 rgba(255, 0, 60, 0.7), -2px 0 0 rgba(252, 238, 9, 0.7); }
+          50% { transform: translate(1.5px, -0.5px); box-shadow: -2px 0 0 rgba(255, 0, 60, 0.7), 2px 0 0 rgba(252, 238, 9, 0.7); }
+          75% { transform: translate(-1px, 0); box-shadow: 1px 0 0 rgba(252, 238, 9, 0.5); }
+          100% { transform: translate(0, 0); }
+        }
+        [data-theme="cyberpunk"] {
+          background-color: #040406 !important;
+        }
+        [data-theme="cyberpunk"] .rounded-2xl {
+          border-radius: 3px !important;
+          border-color: rgba(252, 238, 9, 0.22) !important;
+          background-color: rgba(7, 7, 10, 0.92) !important;
+        }
+        [data-theme="cyberpunk"] .rounded-xl {
+          border-radius: 2px !important;
+        }
+        [data-theme="cyberpunk"] .rounded-lg {
+          border-radius: 2px !important;
+        }
+        [data-theme="cyberpunk"] .cyber-toggle-track {
+          border-radius: 2px !important;
+        }
+        [data-theme="cyberpunk"] .cyber-toggle-thumb {
+          border-radius: 1px !important;
+          background-color: #09090d !important;
+          border: 1px solid rgba(255, 255, 255, 0.6);
+        }
+        @keyframes cyber-sidebar-glitch-kf {
+          0%, 100% { text-shadow: none; }
+          30% { text-shadow: 2px 0 0 rgba(255, 0, 60, 0.8), -2px 0 0 rgba(252, 238, 9, 0.8); }
+          60% { text-shadow: -2px 0 0 rgba(255, 0, 60, 0.8), 2px 0 0 rgba(252, 238, 9, 0.8); }
+        }
+        [data-theme="cyberpunk"] button:not(:disabled):hover {
+          animation: cyber-btn-glitch-kf 220ms steps(2, end) 1;
+        }
+        [data-theme="cyberpunk"] .cyber-sidebar button:not(:disabled):hover {
+          animation: cyber-sidebar-glitch-kf 220ms steps(2, end) 1;
+        }
+        [data-theme="cyberpunk"] .no-cyber-glitch button:not(:disabled):hover {
+          animation: none !important;
+        }
+        [data-theme="cyberpunk"] .cyber-gauges span {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        [data-theme="cyberpunk"] ::-webkit-scrollbar-thumb {
+          background: rgba(252, 238, 9, 0.35);
+          border-radius: 0px;
+        }
+        [data-theme="cyberpunk"] ::-webkit-scrollbar-thumb:hover {
+          background: #ff003c;
+        }
+        .theme-preview-cyber,
+        [data-theme="cyberpunk"] .theme-preview-cyber.rounded-2xl {
+          border-radius: 3px !important;
+          border-color: #fcee09 !important;
+          background-color: rgba(7, 7, 10, 0.96) !important;
+        }
+        .theme-preview-cyber .rounded-lg {
+          border-radius: 2px !important;
+        }
+        .theme-preview-default,
+        [data-theme="cyberpunk"] .theme-preview-default.rounded-2xl {
+          border-radius: 16px !important;
+          background-color: rgba(7, 11, 18, 0.96) !important;
+        }
+        .theme-preview-default .rounded-lg,
+        [data-theme="cyberpunk"] .theme-preview-default .rounded-lg {
+          border-radius: 8px !important;
+        }
+        [data-theme="cyberpunk"] .theme-preview-default button:not(:disabled):hover {
+          animation: none !important;
+        }
+        ${activeCustomTheme ? `
+          [data-theme="${activeCustomTheme.id}"] {
+            background-color: ${activeCustomTheme.bg || '#030508'} !important;
+          }
+          ${activeCustomTheme.radius === 'square' ? `
+            [data-theme="${activeCustomTheme.id}"] .rounded-2xl {
+              border-radius: 3px !important;
+              ${activeCustomTheme.surface ? `background-color: ${activeCustomTheme.surface} !important;` : ''}
+            }
+            [data-theme="${activeCustomTheme.id}"] .rounded-xl,
+            [data-theme="${activeCustomTheme.id}"] .rounded-lg {
+              border-radius: 2px !important;
+            }
+          ` : ''}
+          ${activeCustomTheme.css || ''}
+        ` : ''}
       ` }} />
     </div>
   );
