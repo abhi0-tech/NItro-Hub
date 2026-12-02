@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/abhi0-tech/NItro-Hub/releases/latest/download/Nitro.Hub.1.2.1.x64.exe">
+  <a href="https://github.com/abhi0-tech/NItro-Hub/releases/latest/download/Nitro.Hub.1.3.1.x64.exe">
     <img src="https://img.shields.io/badge/Download_Latest_Release-Windows_x64-52525b?style=flat&logo=windows&logoColor=ffffff&labelColor=18181b" alt="Download Latest Release" />
   </a>
 </p>
@@ -68,9 +68,12 @@ https://discord.gg/HjNtGhg5DA
   - **Static** mode with per-zone color pickers, zone toggles, Sync All, brightness control, and customizable add/delete color presets.
   - **Animated** mode with built-in and custom effects (*Breathing*, *Neon*, *Wave*, *Shifting*, *Zoom*, *Meteor*, *Twinkling*, *Aurora*, *Dual Pulse*, *Spectrum*, *Dual Comet*), per-effect speed memory, and direction controls.
   - **Backlight Auto-Off** and **Fn Lock** toggles.
-  - Customizable **Interface Accent Color** presets and custom color picker.
+- **UI Themes & Online Themes**:
+  - Built-in **Nitro Hub** and **Cyberpunk** themes with custom startup animations and per-theme accent color memory (**Settings → UI Themes**).
+  - **Installed** & **Browse** tabs to fetch, download, update, and uninstall community/official themes from [`abhi0-tech/nitro-hub-themes`](https://github.com/abhi0-tech/nitro-hub-themes) with full offline persistence.
 - **Power & Boot**:
   - **Battery Charge Limit (80%)** synced with Acer firmware / BatteryControl.
+  - **Auto Refresh Rate on Battery** (native C# display switcher targeting the internal laptop panel) and **Disable Processor Boost (Cooler Temps)**.
   - **Power-off USB Charging** toggle.
   - **GPU MUX Mode** switching (*Hybrid*, *Discrete*, *Automatic*).
   - **Boot Logo** customization via **HackBGRT** with active EFI splash detection, automatic HackBGRT update checks, and guided Secure Boot MOKManager instructions.
@@ -82,8 +85,8 @@ https://discord.gg/HjNtGhg5DA
   - Launch games directly from each profile tile and automatically apply System Mode, Fan Mode, or custom Fan Curves while playing.
   - Bulk selection and delete for managing multiple profiles at once.
 - **Settings & System Tray**:
-  - **Start with Windows** (minimized to system tray by default) and configurable close behavior (*Minimize to Tray*, *Exit on Close*, or *Ask Every Time*).
-  - **NitroSense / PredatorSense Key** override to bring up or launch Nitro Hub even when fully closed.
+  - **Start with Windows** (minimized to system tray by default), remembered window size/position, and configurable close behavior (*Minimize to Tray*, *Exit on Close*, or *Ask Every Time*).
+  - **NitroSense / PredatorSense Key** override to launch or bring an unfocused Nitro Hub window straight to the front.
   - System tray menu with quick **Scenario Mode** switching.
   - Runs without requiring UAC admin prompts on every launch (`NitroHubService` handles hardware access in the background).
   - Configurable **Debug Window** shortcut (`Shift+F12` by default) and optional toolbar toggle.
