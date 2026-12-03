@@ -194,7 +194,7 @@ const ProfileTile3D = ({
       onClick={() => {
         if (selectionMode) onToggleSelect?.();
       }}
-      className={`relative rounded-2xl border bg-[#070b12]/95 flex flex-col transition-[border-color,box-shadow] ${
+      className={`relative rounded-2xl border bg-[rgba(var(--surface-rgb),0.95)] flex flex-col transition-[border-color,box-shadow] ${
         selectionMode ? 'cursor-pointer ' : ''
       }${
         selectionMode && selected
@@ -239,7 +239,7 @@ const ProfileTile3D = ({
               aria-hidden="true"
               className="w-full h-full object-cover scale-125 blur-xl opacity-55"
             />
-            <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-[#070b12]/80" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-[rgba(var(--surface-rgb),0.8)]" />
             <div className="absolute inset-0 flex items-center justify-center">
               <img src={iconSrc} alt={rule.name || rule.exe} className="w-28 h-28 object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.85)]" />
             </div>
@@ -251,7 +251,7 @@ const ProfileTile3D = ({
         )}
 
         {/* Bottom gradient fade for readability */}
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#070b12] via-[#070b12]/75 to-transparent pointer-events-none" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[rgba(var(--surface-rgb),1)] via-[rgba(var(--surface-rgb),0.75)] to-transparent pointer-events-none" />
 
         {/* Top overlay: Launcher Badge + Activator/Select + 3-dots menu */}
         <div
@@ -292,7 +292,7 @@ const ProfileTile3D = ({
               {menuOpen && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 top-full mt-1.5 w-48 z-50 rounded-xl bg-[#070b12] border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.9)] py-1.5"
+                  className="absolute right-0 top-full mt-1.5 w-48 z-50 rounded-xl bg-[rgba(var(--surface-rgb),1)] border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.9)] py-1.5"
                 >
                   <button
                     type="button"

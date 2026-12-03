@@ -31,7 +31,7 @@ const ThemedSelect = ({ value, options, onChange, formatOption }) => {
 
       {open && (
         <div
-          className="absolute left-0 right-0 mt-1 z-50 rounded-xl bg-[#070b12] border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.85)] py-1 max-h-44 overflow-y-auto"
+          className="absolute left-0 right-0 mt-1 z-50 rounded-xl bg-[rgba(var(--surface-rgb),1)] border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.85)] py-1 max-h-44 overflow-y-auto"
           style={{ backdropFilter: 'blur(12px)' }}
         >
           {options.map(opt => {

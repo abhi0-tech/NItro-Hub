@@ -159,7 +159,7 @@ const CurveGraphEditorModal = ({ isOpen, onClose, curves, limits, currentCpuTemp
       className={`fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/85 backdrop-blur-md ${closing ? 'modal-overlay-exit' : 'modal-overlay'}`}
       onMouseUp={() => setDraggingIdx(null)}
     >
-      <div className={`bg-[#070b12] border border-white/10 w-full max-w-3xl rounded-2xl shadow-[0_0_80px_rgba(var(--accent-rgb),0.18)] flex flex-col max-h-[90vh] overflow-hidden ${closing ? 'modal-card-exit' : 'modal-card'}`}>
+      <div className={`bg-[rgba(var(--surface-rgb),1)] border border-white/10 w-full max-w-3xl rounded-2xl shadow-[0_0_80px_rgba(var(--accent-rgb),0.18)] flex flex-col max-h-[90vh] overflow-hidden ${closing ? 'modal-card-exit' : 'modal-card'}`}>
         {/* Header */}
         <div className="p-5 border-b border-white/10 flex justify-between items-center">
           <div>

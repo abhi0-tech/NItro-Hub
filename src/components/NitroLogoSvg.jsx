@@ -1,48 +1,11 @@
 import React, { useId } from 'react';
-
-const MODE_PALETTES = {
-  Quiet: {
-    c0: '#047857',
-    c1: '#10b981',
-    c2: '#6ee7b7',
-    glow: 'rgba(16, 185, 129, 0.78)',
-    glowSoft: 'rgba(16, 185, 129, 0.35)',
-  },
-  Eco: {
-    c0: '#15803d',
-    c1: '#22c55e',
-    c2: '#86efac',
-    glow: 'rgba(34, 197, 94, 0.78)',
-    glowSoft: 'rgba(34, 197, 94, 0.35)',
-  },
-  Balanced: {
-    c0: '#0369a1',
-    c1: '#00e5ff',
-    c2: '#a5f3fc',
-    glow: 'rgba(0, 229, 255, 0.80)',
-    glowSoft: 'rgba(56, 189, 248, 0.38)',
-  },
-  Performance: {
-    c0: '#991b1b',
-    c1: '#ff2244',
-    c2: '#fda4af',
-    glow: 'rgba(255, 34, 68, 0.82)',
-    glowSoft: 'rgba(239, 68, 68, 0.38)',
-  },
-  Turbo: {
-    c0: '#881337',
-    c1: '#ff0055',
-    c2: '#ff8a65',
-    glow: 'rgba(255, 0, 85, 0.85)',
-    glowSoft: 'rgba(255, 107, 53, 0.42)',
-  },
-};
+import { getScenarioPalette } from '../scenarioThemes';
 
 const NitroLogoSvg = ({ mode = 'Balanced', brand = 'nitro', height, className = '', style = {}, animated = true }) => {
   const uid = useId().replace(/:/g, '');
   const gradId = `metal-${uid}`;
   const rimId = `rim-${uid}`;
-  const palette = MODE_PALETTES[mode] || MODE_PALETTES.Balanced;
+  const palette = getScenarioPalette(mode);
   const isPredator = brand === 'predator';
 
   return (
