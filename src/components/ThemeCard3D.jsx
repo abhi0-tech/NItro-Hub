@@ -38,7 +38,7 @@ const ThemeCard3D = ({
       onMouseEnter={onMouseEnter}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className={`relative rounded-2xl border bg-[#070b12]/95 flex flex-col overflow-hidden transition-[border-color,box-shadow,border-radius,background-color] ${
+      className={`relative rounded-2xl border bg-[rgba(var(--surface-rgb),0.95)] flex flex-col overflow-hidden transition-[border-color,box-shadow,border-radius,background-color] ${
         isActive
           ? 'border-[var(--accent)] shadow-[0_0_24px_rgba(var(--accent-rgb),0.22)]'
           : 'border-white/15 hover:border-[rgba(var(--accent-rgb),0.6)]'

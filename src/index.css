@@ -9,7 +9,7 @@
 }
 
 :root {
-  background-color: #0a0500;
+  background-color: #030508;
   color-scheme: dark;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -20,8 +20,8 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: #0a0500;
-  color: #f0e8d8;
+  background-color: #030508;
+  color: #f0f4f8;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
@@ -40,14 +40,14 @@ button, input, select, textarea {
   width: 4px;
 }
 ::-webkit-scrollbar-track {
-  background: #0a0500;
+  background: #030508;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a1a05;
+  background: #263140;
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #5a3010;
+  background: #35465c;
 }
 
 @keyframes splash-shine {
@@ -57,7 +57,7 @@ button, input, select, textarea {
 
 /* Splash screen title shimmer */
 .splash-title {
-  background: linear-gradient(90deg, #f48c06 20%, #ffffff 48%, #f48c06 80%);
+  background: linear-gradient(90deg, var(--accent, #f48c06) 20%, #ffffff 48%, var(--accent, #f48c06) 80%);
   background-size: 250% auto;
   -webkit-background-clip: text;
   background-clip: text;

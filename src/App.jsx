@@ -11,6 +11,7 @@ import KeyboardPreview, { computeEffectZoneColors, CUSTOM_SOFTWARE_EFFECTS, rgbT
 import CurveGraphEditorModal from './components/CurveGraphEditorModal';
 import NitroLogoSvg from './components/NitroLogoSvg';
 import FanRotor from './components/FanRotor';
+import { getScenarioPalette } from './scenarioThemes';
 import ProfileTile3D, { LauncherBadge, LauncherIcon } from './components/ProfileTile3D';
 import ThemeCard3D from './components/ThemeCard3D';
 import {
@@ -59,11 +60,11 @@ function hexToRgbTuple(hex) {
 }
 
 const OPERATING_MODE_META = {
-  Quiet: { label: 'Quiet', desc: 'Silent & Efficient', img: imgQuiet, glow: '#10b981', icon: Wind },
-  Eco: { label: 'Eco', desc: 'Maximum Battery', img: imgQuiet, glow: '#22c55e', icon: Leaf },
-  Balanced: { label: 'Balanced', desc: 'Balanced Performance', img: imgBalanced, glow: '#00e5ff', icon: Gauge },
-  Performance: { label: 'Performance', desc: 'High Performance', img: imgPerformance, glow: '#ff2244', icon: Zap },
-  Turbo: { label: 'Turbo', desc: 'Maximum Overclock', img: imgPerformance, glow: '#ff0055', icon: Flame },
+  Quiet: { label: 'Quiet', desc: 'Silent & Efficient', img: imgQuiet, glow: getScenarioPalette('Quiet').accent, icon: Wind },
+  Eco: { label: 'Eco', desc: 'Maximum Battery', img: imgQuiet, glow: getScenarioPalette('Eco').accent, icon: Leaf },
+  Balanced: { label: 'Balanced', desc: 'Balanced Performance', img: imgBalanced, glow: getScenarioPalette('Balanced').accent, icon: Gauge },
+  Performance: { label: 'Performance', desc: 'High Performance', img: imgPerformance, glow: getScenarioPalette('Performance').accent, icon: Zap },
+  Turbo: { label: 'Turbo', desc: 'Maximum Overclock', img: imgPerformance, glow: getScenarioPalette('Turbo').accent, icon: Flame },
 };
 
 const SINGLE_COLOR_EFFECTS = new Set([
@@ -296,7 +297,7 @@ const CloseActionModal = ({ isOpen, onClose, onMinimizeToTray, onExitApp }) => {
   if (!mounted) return null;
   return (
     <div className={`fixed inset-0 z-[9999] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md ${closing ? 'modal-overlay-exit' : 'modal-overlay'}`} onClick={onClose}>
-      <div className={`bg-[#070b12] border border-white/15 rounded-2xl p-7 max-w-md w-full shadow-[0_0_80px_rgba(var(--accent-rgb),0.18)] ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
+      <div className={`bg-[rgba(var(--surface-rgb),1)] border border-white/15 rounded-2xl p-7 max-w-md w-full shadow-[0_0_80px_rgba(var(--accent-rgb),0.18)] ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-xl bg-[rgba(var(--accent-rgb),0.12)] border border-[rgba(var(--accent-rgb),0.3)] flex items-center justify-center">
             <Monitor size={18} style={{ color: 'var(--accent)' }} />
@@ -339,7 +340,7 @@ const BootLogoInstructionsModal = ({ isOpen, onClose, checked, onToggleChecked }
   if (!mounted) return null;
   return (
     <div className={`fixed inset-0 z-[9999] flex items-center justify-center p-6 bg-black/85 backdrop-blur-md ${closing ? 'modal-overlay-exit' : 'modal-overlay'}`} onClick={onClose}>
-      <div className={`bg-[#070b12] border border-white/15 w-full max-w-3xl rounded-2xl shadow-[0_0_80px_rgba(var(--accent-rgb),0.2)] flex flex-col max-h-[90vh] overflow-hidden ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
+      <div className={`bg-[rgba(var(--surface-rgb),1)] border border-white/15 w-full max-w-3xl rounded-2xl shadow-[0_0_80px_rgba(var(--accent-rgb),0.2)] flex flex-col max-h-[90vh] overflow-hidden ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
         <div className="p-5 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-red-500/15 border border-red-500/40 flex items-center justify-center text-red-400">
@@ -451,7 +452,7 @@ const AboutModal = ({ isOpen, onClose, snapshot, serviceConnected }) => {
   const caps = snapshot?.capabilities;
   return (
     <div className={`fixed inset-0 z-[9998] flex items-center justify-center bg-black/80 backdrop-blur-md ${closing ? 'modal-overlay-exit' : 'modal-overlay'}`} onClick={onClose}>
-      <div className={`bg-[#070b12] border border-white/10 rounded-2xl p-8 max-w-lg w-full mx-4 shadow-[0_0_80px_rgba(var(--accent-rgb),0.15)] ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
+      <div className={`bg-[rgba(var(--surface-rgb),1)] border border-white/10 rounded-2xl p-8 max-w-lg w-full mx-4 shadow-[0_0_80px_rgba(var(--accent-rgb),0.15)] ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-3 mb-5">
           <div className="w-10 h-10 rounded-xl bg-[rgba(var(--accent-rgb),0.1)] border border-[rgba(var(--accent-rgb),0.3)] flex items-center justify-center">
             <Shield size={18} style={{ color: 'var(--accent)' }} />
@@ -526,7 +527,7 @@ const DebugModal = ({
 
   return (
     <div className={`fixed inset-0 z-[9999] flex items-center justify-center p-6 bg-black/85 backdrop-blur-md ${closing ? 'modal-overlay-exit' : 'modal-overlay'}`} onClick={onClose}>
-      <div className={`bg-[#070b12] border border-white/15 w-full max-w-4xl rounded-2xl shadow-[0_0_80px_rgba(var(--accent-rgb),0.2)] flex flex-col max-h-[88vh] overflow-hidden ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
+      <div className={`bg-[rgba(var(--surface-rgb),1)] border border-white/15 w-full max-w-4xl rounded-2xl shadow-[0_0_80px_rgba(var(--accent-rgb),0.2)] flex flex-col max-h-[88vh] overflow-hidden ${closing ? 'modal-card-exit' : 'modal-card'}`} onClick={e => e.stopPropagation()}>
         <div className="p-5 border-b border-white/10 flex items-center justify-between">
           <div>
             <h3 className="text-lg font-black text-white tracking-widest flex items-center gap-2">
@@ -687,7 +688,9 @@ const App = () => {
   }, []);
 
   const [accentColor, setAccentColor] = useState(() => localStorage.getItem('nitro-accent-color') || '#00e5ff');
-  const accentRgb = useMemo(() => hexToRgbTuple(accentColor), [accentColor]);
+  const [scenarioAdaptive, setScenarioAdaptive] = useState(() => {
+    try { return localStorage.getItem('nitro-scenario-theme') !== 'false'; } catch { return true; }
+  });
   const [cyberAccent, setCyberAccent] = useState(() => {
     try { return localStorage.getItem('nitro-cyber-accent') || '#fcee09'; } catch { return '#fcee09'; }
   });
@@ -718,10 +721,6 @@ const App = () => {
     if (uiTheme === 'default' || uiTheme === 'cyberpunk') return null;
     return installedCustomThemes.find(t => t.id === uiTheme) || null;
   }, [uiTheme, installedCustomThemes]);
-  const effectiveAccent = isCyberpunk
-    ? cyberAccent
-    : (activeCustomTheme ? (customThemeAccents[activeCustomTheme.id] || activeCustomTheme.accent || '#00e5ff') : accentColor);
-  const effectiveAccentRgb = useMemo(() => hexToRgbTuple(effectiveAccent), [effectiveAccent]);
 
   const compareThemeVersions = (a, b) => {
     const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -871,6 +870,11 @@ const App = () => {
   const handleAccentChange = (hex) => {
     setAccentColor(hex);
     localStorage.setItem('nitro-accent-color', hex);
+  };
+
+  const handleScenarioAdaptiveChange = (enabled) => {
+    setScenarioAdaptive(enabled);
+    try { localStorage.setItem('nitro-scenario-theme', String(enabled)); } catch {}
   };
 
   const [activeTab, setActiveTab] = useState('home');
@@ -1285,6 +1289,25 @@ const App = () => {
   const activeOperatingMode = telemetry?.operatingMode || profile.operatingMode || 'Balanced';
   const activeModeMeta = OPERATING_MODE_META[activeOperatingMode] || OPERATING_MODE_META.Balanced;
 
+  // Scenario-driven palette: the default theme follows Quiet/Eco (green),
+  // Balanced (blue), Performance/Turbo (red), matching the Nitro logo.
+  const scenarioPalette = getScenarioPalette(activeOperatingMode);
+  const scenarioThemeActive = !isCyberpunk && !activeCustomTheme && scenarioAdaptive;
+  const defaultThemeAccent = scenarioAdaptive ? scenarioPalette.accent : accentColor;
+  const defaultThemeSecondary = scenarioAdaptive ? scenarioPalette.secondary : accentColor;
+  const defaultThemeBg = scenarioAdaptive ? scenarioPalette.bg : '#030508';
+  const effectiveAccent = isCyberpunk
+    ? cyberAccent
+    : (activeCustomTheme
+        ? (customThemeAccents[activeCustomTheme.id] || activeCustomTheme.accent || '#00e5ff')
+        : defaultThemeAccent);
+  const effectiveAccentRgb = hexToRgbTuple(effectiveAccent);
+  const effectiveBg = isCyberpunk ? '#040406' : (activeCustomTheme?.bg || defaultThemeBg);
+  const effectiveSurfaceRgb = scenarioThemeActive ? scenarioPalette.surfaceRgb : '7, 11, 18';
+  const effectiveSecondaryAccent = isCyberpunk
+    ? '#ff003c'
+    : (activeCustomTheme?.secondaryAccent || (scenarioThemeActive ? scenarioPalette.secondary : effectiveAccent));
+
   const fanMode = (telemetry?.effectiveMode || profile.mode || 'Auto').toLowerCase();
   const cpuFanTelemetry = telemetry?.fans?.find(f => f.id === 'Cpu');
   const gpuFanTelemetry = telemetry?.fans?.find(f => f.id === 'Gpu');
@@ -1677,7 +1700,7 @@ const App = () => {
     <div className="flex flex-1 overflow-hidden">
       {/* LEFT: My Rig + Usage graphs */}
       <div className="w-[280px] shrink-0 border-r border-white/10 p-5 flex flex-col gap-4 overflow-y-auto bg-black/30">
-        <div className="bg-[#070b12]/80 rounded-xl p-4 border border-white/10 space-y-2.5">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10 space-y-2.5">
           <div className="flex items-center gap-2 mb-1">
             <Cpu size={14} style={{ color: 'var(--accent)' }} />
             <span className="text-xs font-black text-white tracking-wide">My rig</span>
@@ -1699,19 +1722,19 @@ const App = () => {
         </div>
 
         <div className="space-y-3 mt-auto">
-          <div className="bg-[#070b12]/80 rounded-xl p-4 border border-white/10">
+          <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10">
             <div className="flex justify-between items-center mb-2">
               <span className="text-[10px] font-bold text-slate-400 tracking-widest">GPU Usage</span>
               <span className="text-base font-black text-white tabular-nums">{gpuLoad}%</span>
             </div>
-            <MiniGraph data={usageHistory.gpu} color={accentColor} height={44} showGrid />
+            <MiniGraph data={usageHistory.gpu} color={effectiveAccent} height={44} showGrid />
           </div>
-          <div className="bg-[#070b12]/80 rounded-xl p-4 border border-white/10">
+          <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10">
             <div className="flex justify-between items-center mb-2">
               <span className="text-[10px] font-bold text-slate-400 tracking-widest">CPU Usage</span>
               <span className="text-base font-black text-white tabular-nums">{cpuLoad}%</span>
             </div>
-            <MiniGraph data={usageHistory.cpu} color="#38bdf8" height={44} showGrid />
+            <MiniGraph data={usageHistory.cpu} color={effectiveAccent} height={44} showGrid />
           </div>
         </div>
       </div>
@@ -2206,7 +2229,7 @@ const App = () => {
         )}
 
         {/* Operating Mode (Full Width) */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6">
           <div className="flex justify-between items-center mb-5">
             <div>
               <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
@@ -2233,7 +2256,7 @@ const App = () => {
                       : allowed ? 'bg-black/40 border-white/10 hover:border-white/25'
                         : 'bg-black/20 border-white/5 opacity-40 cursor-not-allowed'
                   }`}>
-                  <ModeIcon size={22} style={{ color: active ? 'var(--accent)' : '#64748b' }} />
+                  <ModeIcon size={22} style={{ color: active ? 'var(--accent)' : `${meta.glow || '#64748b'}cc` }} />
                   <div>
                     <div className={`font-semibold text-sm ${active ? 'text-white' : 'text-slate-300'}`}>{meta.label}</div>
                     <div className={`text-xs font-semibold tracking-wide mt-1 ${active ? 'text-slate-200' : 'text-slate-400'}`}>
@@ -2247,7 +2270,7 @@ const App = () => {
         </div>
 
         {/* Cooling Fans Widget (Big Spinning Fans with Readings Below & Temp in Top-Right) */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6">
           <h3 className="text-sm font-black text-white tracking-widest mb-5 flex items-center gap-2">
             <Fan size={16} style={{ color: 'var(--accent)' }} /> Cooling fans
           </h3>
@@ -2277,7 +2300,7 @@ const App = () => {
 
         {/* Bottom Row: Fan Control + Thermal & Power Policy */}
         <div className="grid grid-cols-12 gap-6 items-stretch">
-          <div className="col-span-8 bg-[#070b12]/80 rounded-2xl border border-white/10 p-6 min-h-[260px] flex flex-col justify-between">
+          <div className="col-span-8 bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6 min-h-[260px] flex flex-col justify-between">
             <div className="flex justify-between items-center mb-4">
               <div>
                 <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
@@ -2414,7 +2437,7 @@ const App = () => {
             )}
           </div>
 
-          <div className="col-span-4 bg-[#070b12]/80 rounded-2xl border border-white/10 p-6 space-y-3 min-h-[260px]">
+          <div className="col-span-4 bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6 space-y-3 min-h-[260px]">
             <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2 mb-3">
               <Shield size={16} style={{ color: 'var(--accent)' }} /> Power &amp; Status
             </h3>
@@ -2486,7 +2509,7 @@ const App = () => {
   const profilesPanelJSX = (
     <div className="flex-1 p-6 overflow-y-auto">
       <div className="w-full space-y-5">
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
@@ -2742,7 +2765,7 @@ const App = () => {
 
         {/* 3D Profile Tiles Grid */}
         {appProfiles.length === 0 ? (
-          <div className="bg-[#070b12]/60 rounded-2xl border border-white/10 p-10 text-center text-xs font-medium text-slate-300">
+          <div className="bg-[rgba(var(--surface-rgb),0.6)] rounded-2xl border border-white/10 p-10 text-center text-xs font-medium text-slate-300">
             No game profiles yet. Scan your installed games or click &ldquo;Add .exe&rdquo; above.
           </div>
         ) : (
@@ -2794,7 +2817,7 @@ const App = () => {
     <div className="flex-1 p-5 overflow-y-auto">
       <div className="max-w-5xl mx-auto space-y-5">
         {/* 1. TOP-MOST: Big Live Keyboard Preview Widget */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-5 flex flex-col gap-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col gap-4">
           <div className="flex justify-between items-center">
             <h3 className="text-xs font-black text-white tracking-widest flex items-center gap-2">
               <Keyboard size={15} style={{ color: 'var(--accent)' }} /> Live Keyboard Preview
@@ -2842,7 +2865,7 @@ const App = () => {
         </div>
 
         {/* 2. MIDDLE: Lighting Controls (Static vs Animated, or Single-Color Brightness) */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-5 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 space-y-4">
           {!hasRgbKeyboard ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -3071,7 +3094,7 @@ const App = () => {
     <div className="flex-1 p-6 overflow-y-auto">
       <div className="max-w-4xl mx-auto space-y-5">
         {/* Power & MUX Settings */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
               <Battery size={16} style={{ color: 'var(--accent)' }} /> Power &amp; GPU Routing
@@ -3301,7 +3324,7 @@ const App = () => {
         </div>
 
         {/* BOOT LOGO — HackBGRT */}
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6">
           <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-red-500/15 border border-red-500/45 flex items-center gap-2.5 text-red-300">
             <AlertTriangle size={15} className="shrink-0 text-red-400" />
             <span className="text-xs font-black tracking-wide">Advanced (proceed with caution)</span>
@@ -3489,14 +3512,14 @@ const App = () => {
                 setTimeout(() => setDiagnosticsCopied(false), 2500);
               }
             }}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#070b12]/80 border border-white/10 hover:border-[var(--accent)] text-xs font-semibold tracking-wider transition-all"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[rgba(var(--surface-rgb),0.8)] border border-white/10 hover:border-[var(--accent)] text-xs font-semibold tracking-wider transition-all"
             style={{ color: 'var(--accent)' }}
           >
             <Copy size={12} /> {diagnosticsCopied ? 'Copied Diagnostics!' : 'Copy Diagnostics'}
           </button>
         </div>
         <div className="grid grid-cols-3 gap-5">
-          <div className="col-span-2 bg-[#070b12]/80 rounded-2xl border border-white/10 p-6">
+          <div className="col-span-2 bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6">
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
                 <Activity size={16} style={{ color: 'var(--accent)' }} /> Live Telemetry Curve
@@ -3516,7 +3539,7 @@ const App = () => {
                     <span className="text-lg font-black text-white tabular-nums" style={{ color: 'var(--accent)' }}>{cpuLoad}%</span>
                   </div>
                 </div>
-                <MiniGraph data={usageHistory.cpu} color={accentColor} height={108} showGrid showAxes />
+                <MiniGraph data={usageHistory.cpu} color={effectiveAccent} height={108} showGrid showAxes />
               </div>
               <div>
                 <div className="flex justify-between items-baseline mb-2">
@@ -3528,7 +3551,7 @@ const App = () => {
                     <span className="text-lg font-black text-sky-400 tabular-nums">{gpuLoad}%</span>
                   </div>
                 </div>
-                <MiniGraph data={usageHistory.gpu} color="#38bdf8" height={108} showGrid showAxes />
+                <MiniGraph data={usageHistory.gpu} color={effectiveAccent} height={108} showGrid showAxes />
               </div>
             </div>
           </div>
@@ -3541,7 +3564,7 @@ const App = () => {
               { label: 'System', value: sysTemp, unit: '°C' },
               { label: 'RAM', value: telemetry?.ramUsage || 0, unit: '%' },
             ].map((item, i) => (
-              <div key={i} className="bg-[#070b12]/80 rounded-xl border border-white/10 p-3.5 flex items-center justify-between">
+              <div key={i} className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl border border-white/10 p-3.5 flex items-center justify-between">
                 <span className="text-[10px] font-bold text-slate-400 tracking-widest">{item.label}</span>
                 <div className="text-right tabular-nums">
                   <span className="text-lg font-black text-white">{item.value}</span>
@@ -3557,7 +3580,7 @@ const App = () => {
             { value: cpuTemp, max: cpuLimit, label: 'CPU', sub: `Limit ${cpuLimit}°C` },
             { value: sysTemp, max: 100, label: 'System', sub: null },
           ].map((g, i) => (
-            <div key={i} className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-5 flex flex-col items-center">
+            <div key={i} className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col items-center">
               <CircularGauge value={g.value} max={g.max} size={130} strokeWidth={10} label={g.label} unit="°C" sublabel={g.sub} />
             </div>
           ))}
@@ -3580,7 +3603,7 @@ const App = () => {
               setActiveTab('themes');
             }
           }}
-          className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 flex items-center justify-between gap-4 cursor-pointer transition-all duration-200 hover:border-[rgba(var(--accent-rgb),0.55)] hover:bg-white/[0.03] hover:shadow-[0_4px_20px_rgba(var(--accent-rgb),0.1)]"
+          className="bg-[rgba(var(--surface-rgb),0.9)] rounded-2xl border border-white/10 p-6 flex items-center justify-between gap-4 cursor-pointer transition-all duration-200 hover:border-[rgba(var(--accent-rgb),0.55)] hover:bg-white/[0.03] hover:shadow-[0_4px_20px_rgba(var(--accent-rgb),0.1)]"
         >
           <div>
             <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
@@ -3599,7 +3622,7 @@ const App = () => {
         </div>
 
         {/* Window & System Tray Behavior */}
-        <div className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.9)] rounded-2xl border border-white/10 p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
               <Monitor size={16} style={{ color: 'var(--accent)' }} /> Window &amp; System Tray
@@ -3659,7 +3682,7 @@ const App = () => {
         </div>
 
         {/* Keyboard & Hotkeys */}
-        <div className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.9)] rounded-2xl border border-white/10 p-6 space-y-4">
           <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
             <Keyboard size={16} style={{ color: 'var(--accent)' }} /> Keyboard &amp; Hotkeys
           </h3>
@@ -3715,7 +3738,7 @@ const App = () => {
         </div>
 
         {/* Debug & Shortcut Settings */}
-        <div className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.9)] rounded-2xl border border-white/10 p-6 space-y-4">
           <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
             <Activity size={16} style={{ color: 'var(--accent)' }} /> Debug Window &amp; Shortcuts
           </h3>
@@ -3775,7 +3798,7 @@ const App = () => {
         </div>
 
         {/* Contact Section */}
-        <div className="bg-[#070b12]/90 rounded-2xl border border-white/10 p-6 space-y-4">
+        <div className="bg-[rgba(var(--surface-rgb),0.9)] rounded-2xl border border-white/10 p-6 space-y-4">
           <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
             <User size={16} style={{ color: 'var(--accent)' }} /> Contact
           </h3>
@@ -3833,15 +3856,18 @@ const App = () => {
     {
       id: 'default',
       name: 'Nitro Hub',
-      tag: 'Stealth Dark',
-      desc: 'Clean dark glass interface with customizable accent colors.',
+      tag: scenarioAdaptive ? 'Scenario Adaptive' : 'Stealth Dark',
+      desc: scenarioAdaptive
+        ? 'Dark glass interface that shifts with your scenario mode and Nitro logo.'
+        : 'Clean dark glass interface with customizable accent colors.',
       builtIn: true,
       radius: 'rounded',
       font: 'sans',
       logoEffect: 'breathe',
-      accent: accentColor,
-      secondaryAccent: accentColor,
-      bg: '#030508',
+      accent: defaultThemeAccent,
+      secondaryAccent: defaultThemeSecondary,
+      logoMode: scenarioAdaptive ? activeOperatingMode : 'Balanced',
+      bg: defaultThemeBg,
       subtitle: 'PERFORMANCE CONTROL',
     },
     {
@@ -3882,11 +3908,15 @@ const App = () => {
     const cardAccent = isCyberCard
       ? cyberAccent
       : theme.id === 'default'
-      ? accentColor
+      ? defaultThemeAccent
       : (customThemeAccents[theme.id] || theme.accent || '#00e5ff');
     const cardAccentRgb = hexToRgbTuple(cardAccent);
     const cardSecondary = isCyberCard ? '#ff003c' : (theme.secondaryAccent || cardAccent);
-    const cardBg = isCyberCard ? '#040406' : (theme.bg || '#030508');
+    const cardBg = isCyberCard
+      ? '#040406'
+      : theme.id === 'default'
+      ? defaultThemeBg
+      : (theme.bg || '#030508');
     const isHovered = hoveredThemeId === `${listMode}:${theme.id}`;
     const previewSquare = isHovered && isSquareCard;
     const previewRounded = isHovered && !isSquareCard;
@@ -4160,7 +4190,7 @@ const App = () => {
   const themesPanelJSX = (
     <div className="flex-1 p-6 overflow-y-auto">
       <div className="w-full space-y-5">
-        <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 p-6 flex items-center justify-between flex-wrap gap-3">
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6 flex items-center justify-between flex-wrap gap-3">
           <div>
             <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
               <Palette size={16} style={{ color: 'var(--accent)' }} /> Themes
@@ -4210,16 +4240,20 @@ const App = () => {
         {themesSubTab === 'installed' ? (
           <>
             {/* Interface Accent Color */}
-            <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 px-5 py-4 flex items-center justify-between flex-wrap gap-3">
+            <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 px-5 py-4 flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-3">
                 <Palette size={16} style={{ color: 'var(--accent)' }} />
                 <div>
-                  <h3 className="text-xs font-black text-white tracking-widest">Interface Accent Color</h3>
+                  <h3 className="text-xs font-black text-white tracking-widest">
+                    {!isCyberpunk && !activeCustomTheme && scenarioAdaptive ? 'Scenario Adaptive Theme' : 'Interface Accent Color'}
+                  </h3>
                   <p className="text-xs font-medium text-slate-300 tracking-wide">
                     {isCyberpunk
                       ? 'Select a Cyberpunk HUD accent palette'
                       : activeCustomTheme
                       ? `Customize accent color for ${activeCustomTheme.name}`
+                      : scenarioAdaptive
+                      ? `Following ${activeModeMeta.label} mode — green Quiet/Eco, blue Balanced, red Performance/Turbo.`
                       : 'Customize gauges, sliders, and ambient glow'}
                   </p>
                 </div>
@@ -4290,29 +4324,45 @@ const App = () => {
                   </>
                 ) : (
                   <>
-                    {ACCENT_PRESETS.map(p => (
-                      <button
-                        key={p.hex}
-                        type="button"
-                        title={p.name}
-                        onClick={() => handleAccentChange(p.hex)}
-                        className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${accentColor.toLowerCase() === p.hex.toLowerCase() ? 'border-white scale-110' : 'border-white/20'}`}
-                        style={{ backgroundColor: p.hex, boxShadow: accentColor.toLowerCase() === p.hex.toLowerCase() ? `0 0 10px ${p.hex}` : 'none' }}
-                      />
-                    ))}
+                    {!scenarioAdaptive && (
+                      <>
+                        {ACCENT_PRESETS.map(p => (
+                          <button
+                            key={p.hex}
+                            type="button"
+                            title={p.name}
+                            onClick={() => handleAccentChange(p.hex)}
+                            className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${accentColor.toLowerCase() === p.hex.toLowerCase() ? 'border-white scale-110' : 'border-white/20'}`}
+                            style={{ backgroundColor: p.hex, boxShadow: accentColor.toLowerCase() === p.hex.toLowerCase() ? `0 0 10px ${p.hex}` : 'none' }}
+                          />
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleAccentChange('#00e5ff')}
+                          className="ml-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40"
+                        >
+                          Default
+                        </button>
+                        <label className="relative cursor-pointer" title="Custom Color">
+                          <div className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40">
+                            Custom
+                          </div>
+                          <input type="color" value={accentColor} onChange={(e) => handleAccentChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
+                        </label>
+                      </>
+                    )}
                     <button
                       type="button"
-                      onClick={() => handleAccentChange('#00e5ff')}
-                      className="ml-1 px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40"
+                      onClick={() => handleScenarioAdaptiveChange(!scenarioAdaptive)}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold tracking-wider flex items-center gap-1.5 transition-all ${
+                        scenarioAdaptive
+                          ? 'bg-[rgba(var(--accent-rgb),0.18)] border-[var(--accent)] text-white'
+                          : 'bg-black/40 border-white/15 text-slate-300 hover:text-white hover:border-white/40'
+                      }`}
                     >
-                      Default
+                      <Sparkles size={11} />
+                      {scenarioAdaptive ? 'Adaptive ON' : 'Adaptive OFF'}
                     </button>
-                    <label className="relative cursor-pointer" title="Custom Color">
-                      <div className="px-2.5 py-1 rounded-lg bg-black/40 border border-white/15 text-[10px] font-medium tracking-wider text-white hover:border-white/40">
-                        Custom
-                      </div>
-                      <input type="color" value={accentColor} onChange={(e) => handleAccentChange(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
-                    </label>
                   </>
                 )}
               </div>
@@ -4325,7 +4375,7 @@ const App = () => {
         ) : (
           <>
             {/* Browse Filters */}
-            <div className="bg-[#070b12]/80 rounded-2xl border border-white/10 px-5 py-3.5 flex items-center justify-between flex-wrap gap-3">
+            <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 px-5 py-3.5 flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-bold text-slate-400 tracking-wider mr-1">Sort by:</span>
                 {[
@@ -4359,11 +4409,11 @@ const App = () => {
             </div>
 
             {browseLoading ? (
-              <div className="bg-[#070b12]/70 rounded-2xl border border-white/10 p-10 text-center text-xs text-slate-400">
+              <div className="bg-[rgba(var(--surface-rgb),0.7)] rounded-2xl border border-white/10 p-10 text-center text-xs text-slate-400">
                 Fetching themes from GitHub...
               </div>
             ) : browseError ? (
-              <div className="bg-[#070b12]/70 rounded-2xl border border-white/10 p-8 text-center space-y-3">
+              <div className="bg-[rgba(var(--surface-rgb),0.7)] rounded-2xl border border-white/10 p-8 text-center space-y-3">
                 <p className="text-xs text-slate-300">
                   Could not load online themes ({browseError}). Installed themes remain available offline.
                 </p>
@@ -4376,7 +4426,7 @@ const App = () => {
                 </button>
               </div>
             ) : sortedBrowseThemes.length === 0 ? (
-              <div className="bg-[#070b12]/70 rounded-2xl border border-white/10 p-10 text-center text-xs text-slate-400">
+              <div className="bg-[rgba(var(--surface-rgb),0.7)] rounded-2xl border border-white/10 p-10 text-center text-xs text-slate-400">
                 No themes found in the GitHub catalog yet.
               </div>
             ) : (
@@ -4404,11 +4454,14 @@ const App = () => {
   return (
     <div
       data-theme={uiTheme}
+      data-scenario={activeOperatingMode}
       className={`h-screen w-full bg-[#030508] text-white flex flex-col select-none overflow-hidden relative ${activeCustomTheme?.font === 'mono' ? 'font-mono' : 'font-sans'}`}
       style={{
         '--accent': effectiveAccent,
         '--accent-rgb': effectiveAccentRgb,
-        ...(activeCustomTheme?.bg ? { backgroundColor: activeCustomTheme.bg } : {}),
+        '--app-bg': effectiveBg,
+        '--surface-rgb': effectiveSurfaceRgb,
+        backgroundColor: effectiveBg,
       }}
     >
       {/* FUTURISTIC AMBIENT BACKGROUND (zero-cost radial gradients, no heavy GPU blur) */}
@@ -4434,7 +4487,7 @@ const App = () => {
             width: 400, height: 400, top: '36%', left: '46%',
             background: isCyberpunk
               ? 'radial-gradient(circle, rgba(255, 0, 60, 0.11) 0%, transparent 65%)'
-              : 'radial-gradient(circle, rgba(56, 189, 248, 0.08) 0%, transparent 65%)',
+              : 'radial-gradient(circle, rgba(var(--accent-rgb), 0.08) 0%, transparent 65%)',
           }}
         />
       </div>
@@ -4443,7 +4496,7 @@ const App = () => {
       {splashVisible && (
         <div className="nitro-splash" style={{
           position: 'fixed', inset: 0, zIndex: 9999,
-          background: isCyberpunk ? '#040406' : (activeCustomTheme?.bg || '#030508'),
+          background: effectiveBg,
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
           opacity: splashFading ? 0 : 1,
           transition: 'opacity 0.55s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -4468,14 +4521,14 @@ const App = () => {
                 {/* Disintegrating pixel shards */}
                 {[
                   { top: '18%', left: '22%', w: 10, h: 4, dx: '-28px', dy: '-14px', c: effectiveAccent, d: '0.1s' },
-                  { top: '28%', right: '18%', w: 12, h: 3, dx: '32px', dy: '-10px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.15s' },
-                  { top: '42%', left: '12%', w: 14, h: 5, dx: '-38px', dy: '4px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.25s' },
+                  { top: '28%', right: '18%', w: 12, h: 3, dx: '32px', dy: '-10px', c: effectiveSecondaryAccent, d: '0.15s' },
+                  { top: '42%', left: '12%', w: 14, h: 5, dx: '-38px', dy: '4px', c: effectiveSecondaryAccent, d: '0.25s' },
                   { top: '48%', right: '10%', w: 9, h: 9, dx: '36px', dy: '6px', c: effectiveAccent, d: '0.2s' },
                   { top: '62%', left: '20%', w: 8, h: 8, dx: '-24px', dy: '18px', c: effectiveAccent, d: '0.35s' },
-                  { top: '68%', right: '24%', w: 16, h: 3, dx: '28px', dy: '22px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.3s' },
+                  { top: '68%', right: '24%', w: 16, h: 3, dx: '28px', dy: '22px', c: effectiveSecondaryAccent, d: '0.3s' },
                   { top: '34%', left: '44%', w: 7, h: 7, dx: '-18px', dy: '-26px', c: effectiveAccent, d: '0.45s' },
-                  { top: '56%', left: '52%', w: 11, h: 4, dx: '22px', dy: '26px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.5s' },
-                  { top: '22%', left: '55%', w: 6, h: 6, dx: '18px', dy: '-22px', c: isCyberpunk ? '#ff003c' : (activeCustomTheme?.secondaryAccent || effectiveAccent), d: '0.6s' },
+                  { top: '56%', left: '52%', w: 11, h: 4, dx: '22px', dy: '26px', c: effectiveSecondaryAccent, d: '0.5s' },
+                  { top: '22%', left: '55%', w: 6, h: 6, dx: '18px', dy: '-22px', c: effectiveSecondaryAccent, d: '0.6s' },
                   { top: '74%', left: '38%', w: 12, h: 4, dx: '-20px', dy: '28px', c: effectiveAccent, d: '0.55s' },
                 ].map((s, idx) => (
                   <span
@@ -4533,7 +4586,7 @@ const App = () => {
         onToggleChecked={setBootInstructionsRead}
       />
       {bootRestartNotice && (
-        <div className="group fixed bottom-5 right-5 z-[9995] bg-[#070b12] border border-emerald-500/50 rounded-xl px-4 py-3 shadow-[0_0_30px_rgba(16,185,129,0.25)] flex items-center gap-3 modal-card">
+        <div className="group fixed bottom-5 right-5 z-[9995] bg-[rgba(var(--surface-rgb),1)] border border-emerald-500/50 rounded-xl px-4 py-3 shadow-[0_0_30px_rgba(16,185,129,0.25)] flex items-center gap-3 modal-card">
           <CheckCircle size={16} className="text-emerald-400 shrink-0" />
           <span className="text-xs font-bold text-white">Restart to apply changes</span>
           <button
@@ -4608,7 +4661,7 @@ const App = () => {
       />
 
       {/* TOP NAV / TITLE BAR */}
-      <div className={`nitro-header relative z-10 border-b flex items-stretch shrink-0 ${isCyberpunk ? 'bg-[#050508]/95 border-[#fcee09]/25' : 'bg-[#05080f]/90 border-white/10'}`} style={{ minHeight: 50, WebkitAppRegion: 'drag' }}>
+      <div className={`nitro-header relative z-10 border-b flex items-stretch shrink-0 ${isCyberpunk ? 'bg-[#050508]/95 border-[#fcee09]/25' : 'bg-[rgba(var(--surface-rgb),0.9)] border-white/10'}`} style={{ minHeight: 50, WebkitAppRegion: 'drag' }}>
         <div className={`flex items-center px-4 border-r shrink-0 ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`} style={{ WebkitAppRegion: 'no-drag' }}>
           <NitroLogoSvg mode={activeOperatingMode} brand={activeBrand} height={28} animated={false} />
         </div>
@@ -4678,7 +4731,7 @@ const App = () => {
         </div>
 
         {/* RIGHT SIDEBAR */}
-        <div className={`nitro-sidebar cyber-sidebar w-[210px] shrink-0 border-l flex flex-col overflow-y-auto overflow-x-hidden ${isCyberpunk ? 'border-[#fcee09]/25 bg-[#050508]/90' : 'border-white/10 bg-[#05080f]/80'}`}>
+        <div className={`nitro-sidebar cyber-sidebar w-[210px] shrink-0 border-l flex flex-col overflow-y-auto overflow-x-hidden ${isCyberpunk ? 'border-[#fcee09]/25 bg-[#050508]/90' : 'border-white/10 bg-[rgba(var(--surface-rgb),0.8)]'}`}>
           {/* Mode dropdown */}
           <div className={`border-b ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
             <button onClick={() => setSidebarDrop(v => v === 'mode' ? null : 'mode')}
@@ -4926,7 +4979,7 @@ const App = () => {
       <style dangerouslySetInnerHTML={{ __html: `
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-track { background: #030508; }
+        ::-webkit-scrollbar-track { background: var(--app-bg, #030508); }
         ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 10px; }
         ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
         input[type="range"].nitro-slider { -webkit-appearance: none; height: 6px; border-radius: 999px; outline: none; }
