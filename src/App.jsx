@@ -689,7 +689,7 @@ const App = () => {
 
   const [accentColor, setAccentColor] = useState(() => localStorage.getItem('nitro-accent-color') || '#00e5ff');
   const [scenarioAdaptive, setScenarioAdaptive] = useState(() => {
-    try { return localStorage.getItem('nitro-scenario-theme') !== 'false'; } catch { return true; }
+    try { return localStorage.getItem('nitro-scenario-theme') === 'true'; } catch { return false; }
   });
   const [cyberAccent, setCyberAccent] = useState(() => {
     try { return localStorage.getItem('nitro-cyber-accent') || '#fcee09'; } catch { return '#fcee09'; }
