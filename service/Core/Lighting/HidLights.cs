@@ -47,7 +47,7 @@ public sealed class HidLights : IDisposable
     /// <summary>The HID interfaces that make up these lights, to tell whether an arrival or removal concerns them.</summary>
     public IReadOnlySet<string> Paths { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>An interface AcerCrate would drive lights (or keyboard settings) through.</summary>
+    /// <summary>An interface NitroHub would drive lights (or keyboard settings) through.</summary>
     public static bool Relevant(HidDeviceInfo device) => Kyd100Protocol.Matches(device) || UsbKeyboardProtocol.IsCommandInterface(device)
         || UsbKeyboardProtocol.IsLightingInterface(device) || DarfonProtocol.Matches(device);
 

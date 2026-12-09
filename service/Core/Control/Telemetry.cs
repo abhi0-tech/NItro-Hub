@@ -16,14 +16,14 @@ public enum FanLock
     DustDefender,
 }
 
-/// <param name="BoostPercent">Boost AcerCrate is adding on top of Auto; null while the fan is left to the firmware.</param>
+/// <param name="BoostPercent">Boost NitroHub is adding on top of Auto; null while the fan is left to the firmware.</param>
 /// <remarks>The firmware reports no duty: its speed read-back only echoes the last boost written, so RPM is the measure.</remarks>
 public sealed record FanTelemetry(FanId Id, int? Rpm, FanBehavior Behavior, int? BoostPercent);
 
-/// <summary>The discrete GPU's clock offsets, as AcerCrate controls them.</summary>
+/// <summary>The discrete GPU's clock offsets, as NitroHub controls them.</summary>
 /// <param name="Limits">What the driver accepts; null until the GPU has been on once (then remembered across restarts).</param>
 /// <param name="Applied">The offsets in the driver, as last read or written; null while the GPU is off.</param>
-/// <param name="Target">What AcerCrate sets in the operating mode in force, within the limits; null while it leaves the clocks alone.</param>
+/// <param name="Target">What NitroHub sets in the operating mode in force, within the limits; null while it leaves the clocks alone.</param>
 public sealed record GpuClockTelemetry(GpuClockLimits? Limits, ClockOffsets? Applied, ClockOffsets? Target);
 
 /// <summary>One sample of sensors plus what the controller is doing about them.</summary>

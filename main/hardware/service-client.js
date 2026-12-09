@@ -172,6 +172,18 @@ export class ServiceClient {
     return this.request({ op: 'read-battery-health' });
   }
 
+  readStorageTemps() {
+    return this.request({ op: 'read-storage-temps' });
+  }
+
+  startBatteryCalibration() {
+    return this.request({ op: 'start-battery-calibration' });
+  }
+
+  stopBatteryCalibration() {
+    return this.request({ op: 'stop-battery-calibration' });
+  }
+
   setOverrides(overrides) {
     return this.request({ op: 'set-overrides', overrides });
   }
@@ -186,6 +198,14 @@ export class ServiceClient {
 
   applyHackbgrtSplash(bmpBase64) {
     return this.request({ op: 'hackbgrt-apply', bmpBase64 }, 15000);
+  }
+
+  installHackbgrt(workDir) {
+    return this.request({ op: 'hackbgrt-install', workDir }, 35000);
+  }
+
+  uninstallHackbgrt(workDir) {
+    return this.request({ op: 'hackbgrt-uninstall', workDir }, 25000);
   }
 
   getSenseKeyOverride() {

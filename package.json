@@ -1,6 +1,6 @@
 {
   "name": "nitro-hub",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "description": "Hardware control center for Acer Nitro laptops",
   "author": "abhi0-tech",
   "main": "electron-main.js",
@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "electron": "electron .",
     "clean": "node -e \"const fs=require('fs');['dist','dist_electron','service-publish','service/bin','service/obj'].forEach(d=>{try{fs.rmSync(d,{recursive:true,force:true})}catch{}});console.log('Cleaned.')\"",
-    "dist": "npm run build-service && npm run build && electron-builder"
+    "dist": "npm run build-service && npm run build && electron-builder",
+    "build-setup": "node -e \"const fs=require('fs'),path=require('path');const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;const src=path.join('dist_electron','Nitro Hub '+v+' x64.exe');if(!fs.existsSync(src))throw new Error('Run npm run dist first: '+src);fs.copyFileSync(src,path.join('installer-ui','payload.exe'));\" && dotnet publish installer-ui/NitroHubSetup.csproj -c Release -o dist_electron/setup-out && node -e \"const fs=require('fs'),path=require('path');const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;fs.copyFileSync(path.join('dist_electron','setup-out','NitroHubSetup.exe'),path.join('dist_electron','Nitro Hub Setup '+v+' x64.exe'));fs.rmSync(path.join('installer-ui','payload.exe'),{force:true});fs.rmSync(path.join('dist_electron','setup-out'),{recursive:true,force:true});console.log('Created Nitro Hub Setup '+v+' x64.exe');\""
   },
   "dependencies": {
     "lucide-react": "^1.80.0",
@@ -52,6 +53,10 @@
       {
         "from": "hackbgrt",
         "to": "hackbgrt"
+      },
+      {
+        "from": "icons",
+        "to": "icons"
       },
       {
         "from": "applogo.ico",

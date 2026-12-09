@@ -5,7 +5,7 @@ namespace NitroHub.Core.Control;
 
 /// <summary>
 /// Fan modes. The firmware's Custom behaviour is not a fixed speed: it adds speed on top of Auto
-/// (0 % is Auto, 100 % is full speed), so every percentage AcerCrate sends is such a boost.
+/// (0 % is Auto, 100 % is full speed), so every percentage NitroHub sends is such a boost.
 /// </summary>
 public enum FanControlMode
 {

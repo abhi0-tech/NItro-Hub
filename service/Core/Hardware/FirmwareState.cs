@@ -2,7 +2,7 @@ using NitroHub.Core.Control;
 
 namespace NitroHub.Core.Hardware;
 
-/// <summary>What the firmware is currently set to (e.g. by NitroSense before AcerCrate was installed).</summary>
+/// <summary>What the firmware is currently set to (e.g. by NitroSense before NitroHub was installed).</summary>
 public sealed record FirmwareState(
     IReadOnlyDictionary<FanId, FanBehavior?> FanBehaviors,
     IReadOnlyDictionary<FanId, int?> FanBoosts,

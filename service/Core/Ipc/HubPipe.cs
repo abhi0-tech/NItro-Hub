@@ -6,18 +6,18 @@ using StreamJsonRpc;
 
 namespace NitroHub.Core.Ipc;
 
-/// <summary>The named pipe between the AcerCrate service and its clients (JSON-RPC over StreamJsonRpc).</summary>
-public static class CratePipe
+/// <summary>The named pipe between the NitroHub service and its clients (JSON-RPC over StreamJsonRpc).</summary>
+public static class HubPipe
 {
-    public const string Name = "AcerCrate";
+    public const string Name = "NitroHub";
 
     /// <summary>Windows service name, as registered by the installer.</summary>
-    public const string ServiceName = "AcerCrate";
+    public const string ServiceName = "NitroHub";
 
     /// <summary>Raised whenever <see cref="IHubService"/> changes incompatibly; app and service must agree.</summary>
     public const int ProtocolVersion = 6;
 
-    /// <summary>The AcerCrate service is registered on this machine (an installed, not portable, copy).</summary>
+    /// <summary>The NitroHub service is registered on this machine (an installed, not portable, copy).</summary>
     public static bool IsServiceInstalled
     {
         get
@@ -36,12 +36,12 @@ public static class CratePipe
     }
 
     /// <summary>Connects to the running service. Null when nothing answers within <paramref name="timeout"/>.</summary>
-    /// <exception cref="UnauthorizedAccessException">The pipe exists but was not created by AcerCrate.</exception>
-    public static Task<CrateConnection?> ConnectAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
+    /// <exception cref="UnauthorizedAccessException">The pipe exists but was not created by NitroHub.</exception>
+    public static Task<HubConnection?> ConnectAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
         ConnectAsync(Name, timeout, cancellationToken);
 
     /// <summary>Connects to the pipe <paramref name="name"/> (tests use a name of their own).</summary>
-    internal static async Task<CrateConnection?> ConnectAsync(string name, TimeSpan timeout, CancellationToken cancellationToken)
+    internal static async Task<HubConnection?> ConnectAsync(string name, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         try
@@ -58,18 +58,18 @@ public static class CratePipe
         {
             await pipe.DisposeAsync().ConfigureAwait(false);
             throw new UnauthorizedAccessException(
-                $@"\\.\pipe\{name} was not created by the AcerCrate service. Another program may be posing as it.");
+                $@"\\.\pipe\{name} was not created by the NitroHub service. Another program may be posing as it.");
         }
 
         var rpc = CreateRpc(pipe);
         var service = rpc.Attach<IHubService>();
         rpc.StartListening();
-        return new CrateConnection(rpc, service);
+        return new HubConnection(rpc, service);
     }
 
     /// <summary>
     /// The service creates the pipe owned by LocalSystem, which no other program can do without being
-    /// SYSTEM itself, so a program that created the pipe first cannot pose as AcerCrate to the app.
+    /// SYSTEM itself, so a program that created the pipe first cannot pose as NitroHub to the app.
     /// </summary>
     private static bool IsTrustedServer(NamedPipeClientStream pipe) =>
         pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner &&
@@ -77,7 +77,7 @@ public static class CratePipe
 }
 
 /// <summary>A client's open connection to the engine.</summary>
-public sealed class CrateConnection(JsonRpc rpc, IHubService service) : IDisposable
+public sealed class HubConnection(JsonRpc rpc, IHubService service) : IDisposable
 {
     public IHubService Service { get; } = service;
 

@@ -27,7 +27,7 @@ public sealed partial class HubEngine
     private void OnGpuOverclockApplied(bool applied) => UpdateRuntime(r => r with { GpuOverclockApplied = applied });
 
     /// <summary>
-    /// The last run never stopped while AcerCrate's offsets were in the driver: Windows crashed, froze or lost power,
+    /// The last run never stopped while NitroHub's offsets were in the driver: Windows crashed, froze or lost power,
     /// maybe because of them. Applied again at every start they could keep the laptop from ever staying up, so
     /// overclocking (and the firmware's) is switched off until the user switches it on again.
     /// </summary>

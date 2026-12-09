@@ -98,7 +98,7 @@ public static class AcerProtocol
     /// <summary><c>SetGamingFanTable</c>: the table in byte 0 (the AN515-57 V1.17 keeps only that byte, in the embedded controller).</summary>
     public static ulong FanTableInput(FanTable table) => (byte)table;
 
-    /// <summary>The table in a <c>GetGamingFanTable</c> answer, byte 1; null for 0 (none picked yet) or a value AcerCrate doesn't know.</summary>
+    /// <summary>The table in a <c>GetGamingFanTable</c> answer, byte 1; null for 0 (none picked yet) or a value NitroHub doesn't know.</summary>
     public static FanTable? FanTableValue(ulong output) =>
         (byte)(output >> 8) is var value && Enum.IsDefined((FanTable)value) ? (FanTable)value : null;
 

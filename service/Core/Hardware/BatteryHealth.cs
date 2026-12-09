@@ -18,6 +18,9 @@ public sealed record BatteryHealth(int DesignCapacity, int FullChargeCapacity, i
     /// <summary>The battery's model, e.g. "AP18E8M".</summary>
     public string? Name { get; init; }
 
+    /// <summary>Battery temperature in °C when reported by the battery driver.</summary>
+    public int? TemperatureC { get; init; }
+
     /// <summary>The full-charge capacity as a share of the design capacity (over 100 is possible on a new battery).</summary>
     public int Percent => DesignCapacity > 0 ? (int)Math.Round(100.0 * FullChargeCapacity / DesignCapacity) : 0;
 }
@@ -28,6 +31,7 @@ public static unsafe class WindowsBattery
     private enum InformationLevel
     {
         Information = 0,
+        Temperature = 2,
         DeviceName = 4,
         ManufactureName = 6,
     }
@@ -56,6 +60,10 @@ public static unsafe class WindowsBattery
         BATTERY_INFORMATION info;
         if (!Query(handle, tag, InformationLevel.Information, &info, (uint)sizeof(BATTERY_INFORMATION)) || info.DesignedCapacity == 0)
             return null;
+        int? tempC = null;
+        uint rawTemp = 0;
+        if (Query(handle, tag, InformationLevel.Temperature, &rawTemp, sizeof(uint)) && rawTemp is > 2000 and < 4500)
+            tempC = (int)Math.Round(rawTemp / 10.0 - 273.15);
         return new BatteryHealth(
             (int)Math.Min(info.DesignedCapacity, int.MaxValue),
             (int)Math.Min(info.FullChargedCapacity, int.MaxValue),
@@ -64,6 +72,7 @@ public static unsafe class WindowsBattery
         {
             Manufacturer = Text(handle, tag, InformationLevel.ManufactureName),
             Name = Text(handle, tag, InformationLevel.DeviceName),
+            TemperatureC = tempC,
         };
     }
 

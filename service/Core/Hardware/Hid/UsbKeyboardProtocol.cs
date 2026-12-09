@@ -80,7 +80,7 @@ public enum MagKeyEffect : byte
 /// <param name="Layout">As Acer's keyboard-type table gives it; null for the one type it doesn't name.</param>
 public sealed record UsbKeyboardModel(ushort VendorId, ushort ProductId, UsbKeyboardMaker Maker, UsbKeyboardGeneration Generation, KeyboardLayout? Layout)
 {
-    /// <summary>AcerCrate drives its lights (Chicony and Sunrex keyboards).</summary>
+    /// <summary>NitroHub drives its lights (Chicony and Sunrex keyboards).</summary>
     public bool Lighting => Generation != UsbKeyboardGeneration.None;
 
     /// <summary>The per-key upload carries this many LEDs (Chicony 512 bytes, Sunrex 504).</summary>

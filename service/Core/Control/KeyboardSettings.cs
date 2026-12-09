@@ -6,7 +6,7 @@ using NitroHub.Core.Lighting;
 namespace NitroHub.Core.Control;
 
 /// <summary>
-/// Keyboard and display settings AcerCrate owns (the backlight's colours are in <see cref="LightingConfig"/>).
+/// Keyboard and display settings NitroHub owns (the backlight's colours are in <see cref="LightingConfig"/>).
 /// A null member means "leave the firmware as it is", so a first launch never overwrites what NitroSense configured.
 /// </summary>
 public sealed record KeyboardSettings

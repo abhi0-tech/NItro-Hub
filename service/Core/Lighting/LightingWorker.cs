@@ -17,7 +17,7 @@ public sealed class LightingWorker : IDisposable
 
     public LightingWorker()
     {
-        _thread = new Thread(Run) { IsBackground = true, Name = "AcerCrate lighting" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "NitroHub lighting" };
         _thread.Start();
     }
 

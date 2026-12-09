@@ -146,7 +146,7 @@ public sealed record LightingSettings
 }
 
 /// <summary>
-/// The lights AcerCrate owns, by <see cref="LightingDeviceInfo.Id"/>. A light missing here is left as the firmware has
+/// The lights NitroHub owns, by <see cref="LightingDeviceInfo.Id"/>. A light missing here is left as the firmware has
 /// it, so a first launch never overwrites what Acer's software configured.
 /// </summary>
 public sealed record LightingConfig

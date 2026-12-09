@@ -55,6 +55,7 @@ public enum NoticeKind
     /// </summary>
     OperatingModeChangedByPower,
     FnLockRejected,
+    WindowsKeyToggled,
 }
 
 /// <summary>Something the user should know about, e.g. the firmware rejected a change.</summary>

@@ -87,7 +87,7 @@ public sealed class FanControlService : IDeviceDispatcher, IDisposable
     private bool _failsafe;
     private int _cpuMisses;
 
-    // Dust Defender: while the firmware runs the fans backwards, AcerCrate leaves them alone.
+    // Dust Defender: while the firmware runs the fans backwards, NitroHub leaves them alone.
     private DateTime? _dustSince;
     private DateTime _dustNextCheck;
     private bool _dustChecked;
@@ -133,7 +133,7 @@ public sealed class FanControlService : IDeviceDispatcher, IDisposable
             _gpuClocks.Refused += () => Notice?.Invoke(new ControlNotice(NoticeKind.GpuClocksRejected));
             _gpuClocks.OwnedChanged += applied => GpuOverclockApplied?.Invoke(applied);
         }
-        _thread = new Thread(Run) { IsBackground = true, Name = "AcerCrate control loop" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "NitroHub control loop" };
     }
 
     public DeviceCapabilities Capabilities { get; }
@@ -153,7 +153,7 @@ public sealed class FanControlService : IDeviceDispatcher, IDisposable
     public event Action<GpuClockLimits?>? GpuClockLimitsChanged;
 
     /// <summary>
-    /// Raised on the control thread when AcerCrate's GPU clock offsets go into the driver (true) or are put back to 0
+    /// Raised on the control thread when NitroHub's GPU clock offsets go into the driver (true) or are put back to 0
     /// (false, also when the loop stops), for state.json to remember.
     /// </summary>
     public event Action<bool>? GpuOverclockApplied;
@@ -407,7 +407,7 @@ public sealed class FanControlService : IDeviceDispatcher, IDisposable
             CpuLoad = _cpuLoad,
             CpuMhz = _cpuMhz,
             GpuLoad = _gpuLoad,
-            // Fans AcerCrate can't drive are always on the firmware's own control.
+            // Fans NitroHub can't drive are always on the firmware's own control.
             Fans = Capabilities.Fans.Select(f => new FanTelemetry(
                 f.Id,
                 _rpm.GetValueOrDefault(f.Id),
@@ -788,7 +788,7 @@ public sealed class FanControlService : IDeviceDispatcher, IDisposable
         _dustNextCheck = now + DustDefenderPoll;
     }
 
-    /// <summary>The fans are the firmware's again: send them AcerCrate's settings.</summary>
+    /// <summary>The fans are the firmware's again: send them NitroHub's settings.</summary>
     private void DustDefenderEnded()
     {
         if (_dustSince is null)

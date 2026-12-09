@@ -32,7 +32,7 @@ public enum BiosChangeResult
     /// <summary>Stored; the BIOS applies it when the laptop starts again (what every stored change reports).</summary>
     RestartNeeded,
 
-    /// <summary>AcerCrate's own switches for BIOS settings are off, or this one is a dangerous one and they don't allow those.</summary>
+    /// <summary>NitroHub's own switches for BIOS settings are off, or this one is a dangerous one and they don't allow those.</summary>
     NotAllowed,
 
     /// <summary>This laptop or its BIOS does not offer the setting to Windows.</summary>
@@ -53,7 +53,7 @@ public enum BiosChangeResult
 }
 
 /// <summary>
-/// Whether the user lets AcerCrate change BIOS settings, kept with the machine settings and checked by the engine, so
+/// Whether the user lets NitroHub change BIOS settings, kept with the machine settings and checked by the engine, so
 /// no client can go around it.
 /// </summary>
 public sealed record BiosAccess

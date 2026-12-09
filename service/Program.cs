@@ -25,6 +25,12 @@ if (args.Contains("--display-hz", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
+if (args.Contains("--bluelight", StringComparer.OrdinalIgnoreCase))
+{
+    BluelightHelper.Run(args);
+    return;
+}
+
 try
 {
     SettingsPaths.SecureMachineDirectory();

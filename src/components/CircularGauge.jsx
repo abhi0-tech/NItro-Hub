@@ -1,6 +1,6 @@
 import React from 'react';
 
-const CircularGauge = ({ value, max = 100, size = 160, strokeWidth = 10, label, unit = '°C', sublabel = null }) => {
+const CircularGauge = ({ value, max = 100, size = 160, strokeWidth = 10, label, unit = '°C', sublabel = null, showTicks = true }) => {
   const radius = (size - strokeWidth * 2) / 2;
   const cx = size / 2;
   const cy = size / 2;
@@ -21,8 +21,8 @@ const CircularGauge = ({ value, max = 100, size = 160, strokeWidth = 10, label, 
   const fullArcPath = `M ${x1} ${y1} A ${radius} ${radius} 0 1 1 ${x2} ${y2}`;
 
   const getStrokeColor = (p) => {
-    if (p > 0.88) return '#ff2244';
-    if (p > 0.72) return '#f59e0b';
+    if (p > 0.94) return '#ff2244';
+    if (p > 0.85) return '#f59e0b';
     return 'var(--accent)';
   };
 
@@ -71,7 +71,7 @@ const CircularGauge = ({ value, max = 100, size = 160, strokeWidth = 10, label, 
           />
 
           {/* Tick marks */}
-          {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
+          {showTicks && [0, 0.25, 0.5, 0.75, 1].map((t, i) => {
             const angle = (startDeg + fullSweep * t) * (Math.PI / 180);
             const outerR = radius + strokeWidth * 0.72;
             const innerR = radius - strokeWidth * 0.55;
@@ -93,8 +93,7 @@ const CircularGauge = ({ value, max = 100, size = 160, strokeWidth = 10, label, 
           <span
             className="font-black text-white leading-none tabular-nums"
             style={{
-              fontSize: size * 0.22,
-              textShadow: `0 0 20px rgba(var(--accent-rgb), 0.45)`,
+              fontSize: size * 0.24,
             }}
           >
             {value ?? '—'}
@@ -104,7 +103,7 @@ const CircularGauge = ({ value, max = 100, size = 160, strokeWidth = 10, label, 
           </span>
         </div>
       </div>
-      <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">{label}</span>
+      {label && <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest mt-1">{label}</span>}
       {sublabel && <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">{sublabel}</span>}
     </div>
   );

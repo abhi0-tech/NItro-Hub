@@ -10,8 +10,8 @@ using StreamJsonRpc;
 namespace NitroHub.Core.Ipc;
 
 /// <summary>
-/// What the AcerCrate engine offers its clients. The app reaches it over the service's named pipe
-/// (<see cref="CratePipe"/>); a portable copy hosts the engine itself.
+/// What the NitroHub engine offers its clients. The app reaches it over the service's named pipe
+/// (<see cref="HubPipe"/>); a portable copy hosts the engine itself.
 /// </summary>
 [JsonRpcContract]
 public partial interface IHubService
@@ -124,7 +124,7 @@ public sealed record TemperatureSources(SensorStatus Cpu, SensorStatus Gpu)
 /// <summary>Everything a client needs to show the laptop, taken at one moment.</summary>
 public sealed record EngineSnapshot
 {
-    public int ProtocolVersion { get; init; } = CratePipe.ProtocolVersion;
+    public int ProtocolVersion { get; init; } = HubPipe.ProtocolVersion;
 
     public string EngineVersion { get; init; } = "";
 

@@ -16,7 +16,7 @@ const DEFAULT_GPU_CURVE = [
 
 const quantize10 = (v) => Math.round(Math.max(0, Math.min(100, Number(v) || 0)) / 10) * 10;
 
-// Exact port of AcerCrate.Core.Control.FanCurve.Evaluate
+// Exact port of NitroHub.Core.Control.FanCurve.Evaluate
 function evaluateCurve(points, temp) {
   if (!points || points.length === 0) return 100;
   const sorted = [...points].sort((a, b) => a.temperature - b.temperature);

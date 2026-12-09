@@ -104,7 +104,7 @@ public static class PowerPlans
             var destination = &id;
             if (PInvoke.PowerDuplicateScheme(default, &source, &destination) != WIN32_ERROR.ERROR_SUCCESS)
                 return false;
-            var name = Encoding.Unicode.GetBytes("Acer Crate - CPU limit\0");
+            var name = Encoding.Unicode.GetBytes("Nitro Hub - CPU limit\0");
             fixed (byte* raw = name)
             {
                 if (PInvoke.PowerWriteFriendlyName(default, &id, null, null, raw, (uint)name.Length) != WIN32_ERROR.ERROR_SUCCESS)

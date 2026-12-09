@@ -267,7 +267,7 @@ public sealed class PowerService : IDisposable
                     SetCalibration(record with { PowerScheme = scheme });
                     break;
                 case not null:
-                    // It ended while AcerCrate was not running (a restart, a crash).
+                    // It ended while NitroHub was not running (a restart, a crash).
                     await FinishAsync(record, NoticeKind.CalibrationInterrupted).ConfigureAwait(false);
                     break;
                 default:

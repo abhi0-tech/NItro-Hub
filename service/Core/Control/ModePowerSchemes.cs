@@ -31,12 +31,12 @@ public sealed class ModePowerSchemes(IModePowerSchemes backend)
             var wanted=Id(mode);
             if(last!=mode)
             {
-                if(!backend.SetActive(wanted)) return(backend.Active(),false,"Windows отклонила переключение схемы питания. Проверьте наличие схем Acer Crate.");
+                if(!backend.SetActive(wanted)) return(backend.Active(),false,"Windows отклонила переключение схемы питания. Проверьте наличие схем Nitro Hub.");
                 if(backend.Active()!=wanted) return(backend.Active(),false,"Активная схема Windows отличается от запрошенной.");
                 last=mode;
             }
             var active=backend.Active();
-            return(active,active==wanted,active==wanted?null:"Схема питания Windows изменена отдельно. Повторно выберите профиль Acer Crate для синхронизации.");
+            return(active,active==wanted,active==wanted?null:"Схема питания Windows изменена отдельно. Повторно выберите профиль Nitro Hub для синхронизации.");
         }
         catch(Exception ex) when(ex is not OutOfMemoryException) { return(null,false,ex.Message); }
     }

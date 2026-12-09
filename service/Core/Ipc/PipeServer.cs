@@ -7,7 +7,7 @@ using StreamJsonRpc;
 namespace NitroHub.Core.Ipc;
 
 /// <summary>
-/// Serves <see cref="IHubService"/> on the AcerCrate pipe, from the service (LocalSystem), to any number
+/// Serves <see cref="IHubService"/> on the NitroHub pipe, from the service (LocalSystem), to any number
 /// of clients. Signed-in users may connect; network access is denied.
 /// </summary>
 public sealed partial class PipeServer(IHubService engine, ILogger<PipeServer> log)
@@ -22,7 +22,7 @@ public sealed partial class PipeServer(IHubService engine, ILogger<PipeServer> l
         {
             // FirstPipeInstance: fail rather than share the name with a pipe someone else created first.
             var pipe = NamedPipeServerStreamAcl.Create(
-                CratePipe.Name,
+                HubPipe.Name,
                 PipeDirection.InOut,
                 NamedPipeServerStream.MaxAllowedServerInstances,
                 PipeTransmissionMode.Byte,
@@ -52,7 +52,7 @@ public sealed partial class PipeServer(IHubService engine, ILogger<PipeServer> l
     {
         await using (pipe.ConfigureAwait(false))
         {
-            using var rpc = CratePipe.CreateRpc(pipe);
+            using var rpc = HubPipe.CreateRpc(pipe);
             // Only the interface is callable; the engine's other public members stay private to the host.
             rpc.AddLocalRpcTarget(engine, new JsonRpcTargetOptions { NotifyClientOfEvents = true, DisposeOnDisconnect = false });
             rpc.StartListening();

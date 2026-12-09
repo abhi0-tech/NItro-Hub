@@ -14,7 +14,7 @@ public sealed record RuntimeState
     public GpuClockRecord? GpuClocks { get; init; }
 
     /// <summary>
-    /// AcerCrate's GPU clock offsets are in the driver. Still set when the engine starts, the last run never stopped
+    /// NitroHub's GPU clock offsets are in the driver. Still set when the engine starts, the last run never stopped
     /// while they were (Windows crashed, froze or lost power), so overclocking is switched off instead of applied again.
     /// </summary>
     public bool GpuOverclockApplied { get; init; }
@@ -35,7 +35,7 @@ public sealed record RuntimeState
 /// <param name="Limits">The offsets it accepts; null when it has none for this GPU.</param>
 public sealed record GpuClockRecord(string Device, string? Driver, GpuClockLimits? Limits);
 
-/// <summary>A battery calibration AcerCrate started.</summary>
+/// <summary>A battery calibration NitroHub started.</summary>
 /// <param name="ChargeLimitBefore">The 80 % limit was on, and is turned on again afterwards.</param>
 /// <param name="PowerScheme">The power plan settings changed meanwhile; null while none are changed.</param>
 public sealed record CalibrationRecord(DateTime StartedUtc, bool ChargeLimitBefore, SavedPowerScheme? PowerScheme);

@@ -54,7 +54,7 @@ public sealed record GpuClockSettings
 /// <list type="bullet">
 /// <item>never asks the driver while the GPU is off, which would wake it: what it knew is forgotten when the GPU goes
 /// off or the laptop resumes, and read again before any write once the GPU is back;</item>
-/// <item>never writes while AcerCrate has nothing to set, so other tools' offsets stay; after its own it writes 0 once;</item>
+/// <item>never writes while NitroHub has nothing to set, so other tools' offsets stay; after its own it writes 0 once;</item>
 /// <item>keeps within the driver's limits, and puts its own offsets back to 0 when the engine stops.</item>
 /// </list>
 /// </summary>
@@ -64,7 +64,7 @@ internal sealed class GpuClockController(IGpuClockControl clocks, GpuClockRecord
     private bool _unsupported = known is { Limits: null };
     private ClockOffsets? _inDriver; // null: not read since the GPU came on
     private bool _readTried;
-    private bool _owned; // offsets AcerCrate wrote may be in the driver
+    private bool _owned; // offsets NitroHub wrote may be in the driver
     private ClockOffsets? _refused;
 
     /// <summary>The driver said something new about its limits: null when it has no clock offsets for this GPU.</summary>
@@ -73,7 +73,7 @@ internal sealed class GpuClockController(IGpuClockControl clocks, GpuClockRecord
     /// <summary>The driver refused offsets it had reported it accepts.</summary>
     public event Action? Refused;
 
-    /// <summary>AcerCrate's offsets went into the driver (true), or it put them back to 0 (false).</summary>
+    /// <summary>NitroHub's offsets went into the driver (true), or it put them back to 0 (false).</summary>
     public event Action<bool>? OwnedChanged;
 
     /// <param name="wanted">What the settings ask for in the operating mode in force.</param>
@@ -98,7 +98,7 @@ internal sealed class GpuClockController(IGpuClockControl clocks, GpuClockRecord
             return null;
 
         var target = wanted.IsNone ? null : _limits?.Clamp(wanted) ?? wanted;
-        // AcerCrate's own offsets, else 0 to undo them, else nothing.
+        // NitroHub's own offsets, else 0 to undo them, else nothing.
         var goal = target ?? (_owned ? ClockOffsets.None : null);
         if (goal is not null && _inDriver is { } current && _limits is not null && goal != current && goal != _refused)
             Write(goal, current);
@@ -107,14 +107,14 @@ internal sealed class GpuClockController(IGpuClockControl clocks, GpuClockRecord
         return new GpuClockTelemetry(_limits, on ? _inDriver : null, target);
     }
 
-    /// <summary>The engine stops: AcerCrate's offsets back to 0, as the driver would otherwise keep them until it restarts.</summary>
+    /// <summary>The engine stops: NitroHub's offsets back to 0, as the driver would otherwise keep them until it restarts.</summary>
     public void Restore()
     {
         if (!_owned)
             return;
         try
         {
-            // Even with the GPU off: waking it for a moment beats leaving it overclocked without AcerCrate.
+            // Even with the GPU off: waking it for a moment beats leaving it overclocked without NitroHub.
             clocks.Write(GpuClock.Core, 0);
             clocks.Write(GpuClock.Memory, 0);
         }

@@ -240,6 +240,24 @@ internal sealed class TcpBridgeServer : IDisposable
                 return new { ok = true, health };
             }
 
+            case "read-storage-temps":
+            {
+                var temps = await Task.Run(ReadStorageTemperatures, ct).ConfigureAwait(false);
+                return new { ok = true, temps };
+            }
+
+            case "start-battery-calibration":
+            {
+                var result = await _engine.StartBatteryCalibrationAsync(ct).ConfigureAwait(false);
+                return new { ok = result == CalibrationResult.Started, result = result.ToString() };
+            }
+
+            case "stop-battery-calibration":
+            {
+                await _engine.StopBatteryCalibrationAsync(ct).ConfigureAwait(false);
+                return new { ok = true };
+            }
+
             case "set-overrides":
             {
                 var overrides = DeserializeRequired<CapabilityOverrides>(req, "overrides");
@@ -267,6 +285,20 @@ internal sealed class TcpBridgeServer : IDisposable
                 if (bmpBytes.Length < 54 || bmpBytes.Length > 25 * 1024 * 1024 || bmpBytes[0] != (byte)'B' || bmpBytes[1] != (byte)'M')
                     return new { ok = false, msg = "Invalid BMP header or size" };
                 return await Task.Run(() => WriteHackbgrtSplash(bmpBytes), ct).ConfigureAwait(false);
+            }
+
+            case "hackbgrt-install":
+            {
+                var workDir = req.TryGetProperty("workDir", out var wEl) ? wEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(workDir) || !Directory.Exists(workDir))
+                    return new { ok = false, msg = "HackBGRT staging directory not found." };
+                return await Task.Run(() => RunHackbgrtBatch(workDir, "batch disable install enable-bcdedit", install: true), ct).ConfigureAwait(false);
+            }
+
+            case "hackbgrt-uninstall":
+            {
+                var workDir = req.TryGetProperty("workDir", out var wEl) ? wEl.GetString() : null;
+                return await Task.Run(() => UninstallHackbgrt(workDir), ct).ConfigureAwait(false);
             }
 
             case "get-sense-key-override":
@@ -400,6 +432,191 @@ internal sealed class TcpBridgeServer : IDisposable
         catch (Exception ex)
         {
             return new { ok = false, msg = $"Error: {ex.Message}" };
+        }
+    }
+
+    private static Dictionary<string, int> ReadStorageTemperatures()
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var searcher = new System.Management.ManagementObjectSearcher(
+                @"\\.\root\Microsoft\Windows\Storage",
+                "SELECT DeviceId, Temperature FROM MSFT_StorageReliabilityCounter");
+            foreach (var obj in searcher.Get())
+            {
+                var id = obj["DeviceId"]?.ToString()?.Trim();
+                var raw = obj["Temperature"];
+                if (!string.IsNullOrWhiteSpace(id) && raw is not null)
+                {
+                    var t = Convert.ToInt32(raw);
+                    if (t is > 0 and < 120)
+                        result[id] = t;
+                }
+            }
+        }
+        catch { }
+        return result;
+    }
+
+    private static object RunHackbgrtBatch(string workDir, string batchArgs, bool install)
+    {
+        try
+        {
+            var setupExe = Path.Combine(workDir, "setup.exe");
+            if (!File.Exists(setupExe))
+                return new { ok = false, msg = "HackBGRT setup.exe not found." };
+
+            using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = setupExe,
+                Arguments = batchArgs,
+                WorkingDirectory = workDir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            if (proc is null)
+                return new { ok = false, msg = "Failed to start HackBGRT setup." };
+            var stdout = proc.StandardOutput.ReadToEnd();
+            var stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit(30000);
+            if (proc.ExitCode != 0)
+            {
+                var detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+                return new { ok = false, msg = $"HackBGRT {(install ? "install" : "uninstall")} failed (exit {proc.ExitCode}): {detail.Trim()}" };
+            }
+            return new
+            {
+                ok = true,
+                msg = install
+                    ? "HackBGRT installed silently and boot logo applied!"
+                    : "HackBGRT uninstalled and default boot manager restored.",
+            };
+        }
+        catch (Exception ex)
+        {
+            return new { ok = false, msg = $"Error: {ex.Message}" };
+        }
+    }
+
+    private static object UninstallHackbgrt(string? workDir)
+    {
+        try
+        {
+            // 1. Run official silent uninstall if setup.exe is available
+            if (!string.IsNullOrWhiteSpace(workDir) && File.Exists(Path.Combine(workDir, "setup.exe")))
+            {
+                RunHackbgrtBatch(workDir, "batch uninstall", install: false);
+            }
+
+            // 2. Ensure any remaining HackBGRT EFI firmware entry is removed & Windows Boot Manager is default
+            try
+            {
+                using var bcdEnum = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "bcdedit.exe",
+                    Arguments = "/enum firmware",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                if (bcdEnum is not null)
+                {
+                    var fw = bcdEnum.StandardOutput.ReadToEnd();
+                    bcdEnum.WaitForExit(4000);
+                    string? currentId = null;
+                    string? winBootId = null;
+                    var hackIds = new List<string>();
+                    foreach (var rawLine in fw.Split('\n'))
+                    {
+                        var line = rawLine.Trim();
+                        if (line.StartsWith("identifier", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var idx = line.IndexOf('{');
+                            currentId = idx >= 0 ? line[idx..].Trim() : null;
+                        }
+                        else if (currentId is not null && line.Contains("HackBGRT", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hackIds.Add(currentId);
+                        }
+                        else if (currentId is not null && winBootId is null
+                            && (line.Contains("Windows Boot Manager", StringComparison.OrdinalIgnoreCase)
+                                || line.Contains("bootmgfw.efi", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            winBootId = currentId;
+                        }
+                    }
+
+                    foreach (var hid in hackIds.Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        using var del = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "bcdedit.exe",
+                            Arguments = $"/delete {hid} /f",
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                        });
+                        del?.WaitForExit(3000);
+                    }
+
+                    var targetDefault = winBootId ?? "{bootmgr}";
+                    using var setDef = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "bcdedit.exe",
+                        Arguments = $"/set {{fwbootmgr}} default {targetDefault}",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    });
+                    setDef?.WaitForExit(3000);
+                }
+            }
+            catch { }
+
+            // 3. Remove \EFI\HackBGRT directory if still present
+            var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+            char? letter = null;
+            for (char c = 'G'; c <= 'Z'; c++)
+            {
+                if (!used.Contains(c)) { letter = c; break; }
+            }
+            if (letter is { } drv)
+            {
+                using (var mount = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "mountvol.exe",
+                    Arguments = $"{drv}: /S",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                }))
+                {
+                    mount?.WaitForExit(3000);
+                }
+                try
+                {
+                    var hackDir = $"{drv}:\\EFI\\HackBGRT";
+                    if (Directory.Exists(hackDir))
+                        Directory.Delete(hackDir, recursive: true);
+                }
+                finally
+                {
+                    using var unmount = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "mountvol.exe",
+                        Arguments = $"{drv}: /D",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                    });
+                    unmount?.WaitForExit(3000);
+                }
+            }
+
+            return new { ok = true, msg = "HackBGRT uninstalled and default boot manager restored." };
+        }
+        catch (Exception ex)
+        {
+            return new { ok = false, msg = $"Uninstall error: {ex.Message}" };
         }
     }
 

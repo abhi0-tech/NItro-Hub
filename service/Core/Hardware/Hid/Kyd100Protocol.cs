@@ -141,7 +141,7 @@ public static class Kyd100Protocol
         return buffer;
     }
 
-    /// <summary>The ids of report 0xA1 (count, then one byte each); ids AcerCrate doesn't know are left out.</summary>
+    /// <summary>The ids of report 0xA1 (count, then one byte each); ids NitroHub doesn't know are left out.</summary>
     public static IReadOnlyList<Kyd100Light> DecodeList(ReadOnlySpan<byte> report)
     {
         if (report.Length < 2 || report[0] != ListReport)

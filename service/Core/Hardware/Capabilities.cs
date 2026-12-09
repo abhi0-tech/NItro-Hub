@@ -140,7 +140,7 @@ public sealed record DeviceCapabilities(
 
     public KeyboardCapabilities Keyboard { get; init; } = KeyboardCapabilities.None;
 
-    /// <summary>The lights AcerCrate can drive: the keyboard backlight, light bars, logos, HID and USB lights.</summary>
+    /// <summary>The lights NitroHub can drive: the keyboard backlight, light bars, logos, HID and USB lights.</summary>
     public IReadOnlyList<LightingDeviceInfo> Lights { get; init; } = [];
 
     /// <summary>
@@ -192,7 +192,7 @@ public sealed record DeviceCapabilities(
 
     /// <summary>
     /// A fan's Custom speed is its own speed, not a boost over Auto (<see cref="AcerFirmwareProfile.FixedFanSpeeds"/>):
-    /// AcerCrate then runs a fan at full speed where it would boost it near its chip's limit.
+    /// NitroHub then runs a fan at full speed where it would boost it near its chip's limit.
     /// </summary>
     public bool FixedFanSpeeds { get; init; }
 
@@ -222,7 +222,7 @@ public sealed record DeviceCapabilities(
         ? ModeRules.EmbeddedController
         : ModeRules.Gaming;
 
-    /// <summary>The fans AcerCrate can drive (the others only report their speed).</summary>
+    /// <summary>The fans NitroHub can drive (the others only report their speed).</summary>
     [JsonIgnore]
     public IReadOnlyList<FanChannel> ControllableFans => [.. Fans.Where(f => f.Controllable)];
 
@@ -296,7 +296,7 @@ public static class CapabilityProbe
         var diag = new StringBuilder();
         void Log(string text) => diag.AppendLine(text);
 
-        Log($"AcerCrate {typeof(CapabilityProbe).Assembly.GetName().Version} capability probe");
+        Log($"NitroHub {typeof(CapabilityProbe).Assembly.GetName().Version} capability probe");
         Log($"Model catalog: {catalog.ModelCode ?? "not listed"}; firmware profile: {profile.ModelCode ?? "generic"}" +
             (profile.Board is { } board ? $" ({board} board)" : ""));
         Log($"SMBIOS 0xAC gaming interface: {smbios.GamingVersion?.ToString("0.00", CultureInfo.InvariantCulture) ?? "absent"}; records: " +

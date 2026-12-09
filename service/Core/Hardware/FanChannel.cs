@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace NitroHub.Core.Hardware;
 
 /// <summary>
-/// A fan as the firmware addresses it: the sensor that reports its RPM and, for fans AcerCrate can drive, a bit in
+/// A fan as the firmware addresses it: the sensor that reports its RPM and, for fans NitroHub can drive, a bit in
 /// the behaviour mask and an id for speed commands. GPU fans continue from bit 3 and speed id 4, one per fan.
 /// System fans only report their speed: the firmware has no known control for them.
 /// </summary>
@@ -17,7 +17,7 @@ public sealed record FanChannel(FanId Id, string Name, FanChip Chip, SensorId Rp
 
     public static IReadOnlyList<FanChannel> Known { get; } = [Cpu, Gpu, Gpu2, System, System2];
 
-    /// <summary>AcerCrate can set this fan's behaviour and boost.</summary>
+    /// <summary>NitroHub can set this fan's behaviour and boost.</summary>
     [JsonIgnore]
     public bool Controllable => GroupBit is not null && SpeedId is not null;
 

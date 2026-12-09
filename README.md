@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/abhi0-tech/NItro-Hub/releases/latest/download/Nitro.Hub.1.3.1.x64.exe">
+  <a href="https://github.com/abhi0-tech/NItro-Hub/releases/latest/download/Nitro.Hub.Setup.2.0.0.x64.exe">
     <img src="https://img.shields.io/badge/Download_Latest_Release-Windows_x64-52525b?style=flat&logo=windows&logoColor=ffffff&labelColor=18181b" alt="Download Latest Release" />
   </a>
 </p>
@@ -54,7 +54,7 @@ https://discord.gg/HjNtGhg5DA
 ## Features
 
 - **Home Dashboard**:
-  - **My Rig** overview displaying your system model, processor, graphics, memory, total storage, Windows version, and BIOS version.
+  - **My Rig** overview displaying your system model, processor, graphics, memory, total storage, Windows version, BIOS version, Serial Number, and SNID with hover copy buttons and **Copy All**.
   - Real-time **CPU / GPU / System** temperature gauges with live CPU and GPU frequency readouts.
   - Live CPU and GPU utilization curve graphs and quick **Windows Update** checker.
   - Mode-synced metallic Nitro logo and laptop model artwork.
@@ -74,9 +74,15 @@ https://discord.gg/HjNtGhg5DA
 - **Power & Boot**:
   - **Battery Charge Limit (80%)** synced with Acer firmware / BatteryControl.
   - **Auto Refresh Rate on Battery** (native C# display switcher targeting the internal laptop panel) and **Disable Processor Boost (Cooler Temps)**.
-  - **Power-off USB Charging** toggle.
+  - **Power-off USB Charging** toggle and **Bluelight Shield** display filter with presets and reduction slider.
   - **GPU MUX Mode** switching (*Hybrid*, *Discrete*, *Automatic*).
-  - **Boot Logo** customization via **HackBGRT** with active EFI splash detection, automatic HackBGRT update checks, and guided Secure Boot MOKManager instructions.
+  - **Boot Logo** customization via **HackBGRT** with BitLocker safety scanning, silent install/uninstall, active EFI splash detection, and automatic HackBGRT update checks.
+- **Checkup (Component Health & Cleanup)**:
+  - Monitor **Battery** health, wear, cycle count, temperature, and **Battery Calibration**.
+  - Inspect sorted **Storage Drives** (system drive & SSDs first, HDDs clearly labeled) with partition names, remaining capacity, and live drive temperatures.
+  - Run a **Quick MemCheck** RAM integrity scan, **Quick Cleanup** (with configurable targets), and **Advanced Cleanup** (Windows Disk Cleanup).
+- **On-Screen Display (OSD)**:
+  - Clean themed OSD notifications for **Caps Lock**, **Num Lock**, **Scroll Lock**, **Windows Lock**, and **Operating Mode** switches (automatically suppressed in fullscreen games and videos).
 - **Monitoring**:
   - Real-time CPU and GPU telemetry curve graphs with peak tracking, temperature gauges, RAM usage, and one-click hardware diagnostics export.
 - **Profile (Per-Game Automation)**:
@@ -130,9 +136,10 @@ npm install
 
 # Build the .NET hardware service + React UI + Windows Installer
 npm run dist
+npm run build-setup
 ```
 
-The installer will be generated in `dist_electron/`.
+The custom installer (`Nitro Hub Setup 2.0.0 x64.exe`) will be generated in `dist_electron/`.
 
 ---
 

@@ -8,10 +8,10 @@ namespace NitroHub.Core.Hardware;
 /// <summary>A power setting of the active Windows power plan, and the value (index) to use on AC and on battery.</summary>
 public sealed record PowerOverride(Guid Subgroup, Guid Setting, uint Value);
 
-/// <summary>What a power setting was before AcerCrate changed it.</summary>
+/// <summary>What a power setting was before NitroHub changed it.</summary>
 public sealed record SavedPowerValue(Guid Subgroup, Guid Setting, uint Ac, uint Dc);
 
-/// <summary>The settings AcerCrate changed on a power plan, with their earlier values.</summary>
+/// <summary>The settings NitroHub changed on a power plan, with their earlier values.</summary>
 public sealed record SavedPowerScheme(Guid Scheme, IReadOnlyList<SavedPowerValue> Values);
 
 /// <summary>Windows' power management, as far as a battery calibration needs it.</summary>
@@ -31,7 +31,7 @@ public interface ISystemPower
 /// <summary>Windows' power management (works from a service).</summary>
 public sealed unsafe class WindowsSystemPower : ISystemPower
 {
-    private const string Reason = "AcerCrate is calibrating the battery";
+    private const string Reason = "NitroHub is calibrating the battery";
 
     private readonly object _gate = new();
     private HANDLE _request;

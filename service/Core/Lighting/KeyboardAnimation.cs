@@ -98,7 +98,7 @@ public sealed class KeyboardAnimation
         if (payload.Length < 8)
             throw new ArgumentException("A backlight payload has at least 8 bytes.", nameof(payload));
         _speed = payload[1];
-        // The controller works in 0..100; Acer's software and AcerCrate never send more.
+        // The controller works in 0..100; Acer's software and NitroHub never send more.
         _brightness = Math.Min((int)payload[2], 100);
         _color = new RgbColor(payload[5], payload[6], payload[7]);
         _twinkleSelector = payload.Length > 8 ? payload[8] : 0;
@@ -111,7 +111,7 @@ public sealed class KeyboardAnimation
     }
 
     /// <summary>
-    /// Takes <paramref name="lighting"/> as AcerCrate sends it to a zoned keyboard (<see cref="EcKeyboardBackend"/>) with
+    /// Takes <paramref name="lighting"/> as NitroHub sends it to a zoned keyboard (<see cref="EcKeyboardBackend"/>) with
     /// <paramref name="zones"/> zones. The colours are as chosen: the per-model correction only evens out the LEDs.
     /// </summary>
     public void Show(LightingSettings lighting, int zones)

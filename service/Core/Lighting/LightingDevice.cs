@@ -98,7 +98,7 @@ public sealed record EffectTraits(LightingEffect Effect, bool Color = false, boo
     public bool Direction => Directions.Count > 0;
 }
 
-/// <summary>A light AcerCrate can drive, as detected.</summary>
+/// <summary>A light NitroHub can drive, as detected.</summary>
 /// <param name="Id">Its key in <see cref="LightingConfig.Devices"/>.</param>
 public sealed record LightingDeviceInfo(string Id, LightingLocation Location, LightingBackendKind Backend)
 {

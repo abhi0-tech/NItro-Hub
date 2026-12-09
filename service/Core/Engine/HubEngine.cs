@@ -11,7 +11,7 @@ namespace NitroHub.Core.Engine;
 
 /// <summary>
 /// Everything that talks to the laptop: transport, capability detection, temperature sensors, the fan
-/// control loop, the keyboard and the machine settings. Hosted by the AcerCrate service, or by the app when
+/// control loop, the keyboard and the machine settings. Hosted by the NitroHub service, or by the app when
 /// it runs as a portable copy; clients use it through <see cref="IHubService"/>.
 /// </summary>
 public sealed partial class HubEngine : IHubService, IDisposable
@@ -128,6 +128,8 @@ public sealed partial class HubEngine : IHubService, IDisposable
             // First start on this machine: keep whatever NitroSense (or the firmware) is set to.
             if (!_store.Exists)
                 AdoptFirmwareState();
+            else
+                ReconcileWithFirmwareState();
 
             StartControl(device);
             StartFirmwareEvents();
@@ -473,6 +475,37 @@ public sealed partial class HubEngine : IHubService, IDisposable
                 LcdOverdrive = _keyboardAtStart?.LcdOverdrive,
                 FnLock = _keyboardAtStart?.FnLock,
             },
+        });
+        Flush();
+    }
+
+    /// <summary>
+    /// When a preserved config is loaded on startup/reinstall, match firmware-backed fields
+    /// (operating mode, fan mode, keyboard/display flags) with the actual firmware state.
+    /// </summary>
+    private void ReconcileWithFirmwareState()
+    {
+        var firmware = _firmware!;
+        UpdateSettings(s =>
+        {
+            var fwProfile = LaptopModePolicy.Normalize(firmware.ToProfile(s.Profile));
+            var nextProfile = s.Profile with
+            {
+                OperatingMode = fwProfile.OperatingMode ?? s.Profile.OperatingMode,
+                Mode = fwProfile.Mode,
+            };
+            var nextKeyboard = s.Keyboard with
+            {
+                BacklightAutoOff = _keyboardAtStart?.BacklightAutoOff ?? s.Keyboard.BacklightAutoOff,
+                WindowsKey = _keyboardAtStart?.WindowsKey ?? s.Keyboard.WindowsKey,
+                LcdOverdrive = _keyboardAtStart?.LcdOverdrive ?? s.Keyboard.LcdOverdrive,
+                FnLock = _keyboardAtStart?.FnLock ?? s.Keyboard.FnLock,
+            };
+            return s with
+            {
+                Profile = nextProfile,
+                Keyboard = nextKeyboard,
+            };
         });
         Flush();
     }

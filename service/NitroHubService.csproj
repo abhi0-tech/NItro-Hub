@@ -29,7 +29,7 @@
     <AdditionalFiles Include="Core\NativeMethods.json" />
   </ItemGroup>
 
-  <!-- Signed PawnIO modules from AcerCrate.Core (LGPL-2.1) -->
+  <!-- Signed PawnIO modules from NitroHub.Core (LGPL-2.1) -->
   <ItemGroup>
     <EmbeddedResource Include="Core\Monitoring\PawnIO\*.bin" LogicalName="PawnIO.%(Filename)%(Extension)" />
   </ItemGroup>

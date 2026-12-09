@@ -103,7 +103,7 @@ export function computeEffectZoneColors(lighting, elapsedSec) {
     });
   }
   if (effect === 'Zoom') {
-    // True Acer Crate Zoom: expands smoothly from middle zones (1,2) -> all (0,1,2,3) -> middle (1,2) -> dark
+    // True Nitro Hub Zoom: expands smoothly from middle zones (1,2) -> all (0,1,2,3) -> middle (1,2) -> dark
     const wave = 0.5 - 0.5 * Math.cos(t * 2.2);
     const innerIntensity = 0.05 + 0.95 * Math.min(1, wave * 1.55);
     const outerIntensity = 0.05 + 0.95 * Math.max(0, (wave - 0.28) / 0.72);
@@ -194,7 +194,7 @@ function keyZoneColor(centerX, zoneColors) {
   return c;
 }
 
-const KeyboardPreview = ({ lighting, onZoneClick, interactive = true }) => {
+const KeyboardPreview = ({ lighting, onZoneClick, interactive = true, brand = 'nitro' }) => {
   const [elapsedSec, setElapsedSec] = useState(0);
   const rafRef = useRef(null);
 
@@ -256,6 +256,9 @@ const KeyboardPreview = ({ lighting, onZoneClick, interactive = true }) => {
             let zoneIdx = 0;
             while (zoneIdx < FOUR_ZONE_EDGES.length && cx >= FOUR_ZONE_EDGES[zoneIdx]) zoneIdx++;
 
+            const isSenseKey = k.code === 'SenseKey';
+            const keyFill = isLit ? '#ffffff' : 'rgba(148, 163, 184, 0.55)';
+
             return (
               <g
                 key={k.code}
@@ -265,29 +268,57 @@ const KeyboardPreview = ({ lighting, onZoneClick, interactive = true }) => {
                 {k.rects.map((r, ri) => (
                   <rect
                     key={ri}
-                    x={r[0] + 0.06}
-                    y={r[1] + 0.06}
-                    width={Math.max(0.2, r[2] - 0.12)}
-                    height={Math.max(0.2, r[3] - 0.12)}
+                    x={r[0] + 0.115}
+                    y={r[1] + 0.115}
+                    width={Math.max(0.2, r[2] - 0.23)}
+                    height={Math.max(0.2, r[3] - 0.23)}
                     rx={0.14}
                     ry={0.14}
                     fill={isLit ? `rgba(${c.r}, ${c.g}, ${c.b}, 0.24)` : 'rgba(15, 23, 35, 0.85)'}
                     stroke={isLit ? rgbStr : 'rgba(255, 255, 255, 0.12)'}
-                    strokeWidth={isLit ? 0.065 : 0.04}
+                    strokeWidth={isSenseKey ? (isLit ? 0.095 : 0.065) : (isLit ? 0.065 : 0.04)}
                   />
                 ))}
-                {k.legend && (
-                  <text
-                    x={first[0] + first[2] / 2}
-                    y={first[1] + first[3] / 2 + 0.11}
-                    textAnchor="middle"
-                    fill={isLit ? '#ffffff' : 'rgba(148, 163, 184, 0.55)'}
-                    fontSize={k.legend.length > 3 ? 0.23 : 0.3}
-                    fontWeight="700"
-                    fontFamily="sans-serif"
+                {isSenseKey ? (
+                  <svg
+                    x={first[0] + 0.24}
+                    y={first[1] + 0.22}
+                    width={Math.max(0.2, first[2] - 0.48)}
+                    height={Math.max(0.2, first[3] - 0.44)}
+                    viewBox={brand === 'predator' ? '0 0 758 991' : '0 0 329 865'}
                   >
-                    {k.legend}
-                  </text>
+                    {brand === 'predator' ? (
+                      <>
+                        <path
+                          d="M758 563.945V0L662.271 227.145L498.038 394.121L399.463 117.667V709.027L487.006 796.609L563.696 991V522.824L648.571 388.603V528.343L596.614 580.323V725.403L758 563.945Z"
+                          fill={keyFill}
+                        />
+                        <path
+                          d="M0 563.945V0L96.0844 224.474L260.318 391.451L358.894 117.667V709.027L271.35 796.609L194.304 991V522.824L109.429 391.451V531.013L161.386 580.323V725.403L0 563.945Z"
+                          fill={keyFill}
+                        />
+                      </>
+                    ) : (
+                      <path
+                        d="M230 320.5L3 0L0 492.5L106 600.5L111.5 368L171.5 467L175.5 864.5L328.5 616.5L317.5 100L230 320.5Z"
+                        fill={keyFill}
+                      />
+                    )}
+                  </svg>
+                ) : (
+                  k.legend && (
+                    <text
+                      x={first[0] + first[2] / 2}
+                      y={first[1] + first[3] / 2 + 0.11}
+                      textAnchor="middle"
+                      fill={keyFill}
+                      fontSize={k.legend.length > 3 ? 0.23 : 0.3}
+                      fontWeight="700"
+                      fontFamily="sans-serif"
+                    >
+                      {k.legend}
+                    </text>
+                  )
                 )}
               </g>
             );

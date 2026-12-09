@@ -14,12 +14,15 @@ import FanRotor from './components/FanRotor';
 import { getScenarioPalette } from './scenarioThemes';
 import ProfileTile3D, { LauncherBadge, LauncherIcon } from './components/ProfileTile3D';
 import ThemeCard3D from './components/ThemeCard3D';
+import { makeModeIcon } from './components/ModeSvgIcon';
+import TempSvgIcon from './components/TempSvgIcon';
 import {
   Zap, Wind, Activity, Settings, Keyboard,
   RefreshCw, Layers, Sparkles, X,
   Monitor, ChevronRight, Battery, Minus, Square,
   Upload, CheckCircle, AlertTriangle, Fan, LayoutDashboard, Copy, Shield, Palette,
-  Leaf, Gauge, Flame, User, Cpu, Plus, Download, Trash2
+  Leaf, Gauge, Flame, User, Cpu, Plus, Download, Trash2, Pencil,
+  HardDrive, MemoryStick, ShieldCheck, Wrench, Info, Check
 } from 'lucide-react';
 
 // --- CONSTANTS ---
@@ -60,11 +63,11 @@ function hexToRgbTuple(hex) {
 }
 
 const OPERATING_MODE_META = {
-  Quiet: { label: 'Quiet', desc: 'Silent & Efficient', img: imgQuiet, glow: getScenarioPalette('Quiet').accent, icon: Wind },
-  Eco: { label: 'Eco', desc: 'Maximum Battery', img: imgQuiet, glow: getScenarioPalette('Eco').accent, icon: Leaf },
-  Balanced: { label: 'Balanced', desc: 'Balanced Performance', img: imgBalanced, glow: getScenarioPalette('Balanced').accent, icon: Gauge },
-  Performance: { label: 'Performance', desc: 'High Performance', img: imgPerformance, glow: getScenarioPalette('Performance').accent, icon: Zap },
-  Turbo: { label: 'Turbo', desc: 'Maximum Overclock', img: imgPerformance, glow: getScenarioPalette('Turbo').accent, icon: Flame },
+  Quiet: { label: 'Quiet', desc: 'Silent & Efficient', img: imgQuiet, glow: getScenarioPalette('Quiet').accent, icon: makeModeIcon('Quiet') },
+  Eco: { label: 'Eco', desc: 'Maximum Battery', img: imgQuiet, glow: getScenarioPalette('Eco').accent, icon: makeModeIcon('Eco') },
+  Balanced: { label: 'Balanced', desc: 'Balanced Performance', img: imgBalanced, glow: getScenarioPalette('Balanced').accent, icon: makeModeIcon('Balanced') },
+  Performance: { label: 'Performance', desc: 'High Performance', img: imgPerformance, glow: getScenarioPalette('Performance').accent, icon: makeModeIcon('Performance') },
+  Turbo: { label: 'Turbo', desc: 'Maximum Overclock', img: imgPerformance, glow: getScenarioPalette('Turbo').accent, icon: makeModeIcon('Turbo') },
 };
 
 const SINGLE_COLOR_EFFECTS = new Set([
@@ -120,6 +123,48 @@ const ToggleSwitch = ({ checked, disabled = false, onChange }) => (
   </button>
 );
 
+function formatHealthBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let val = bytes;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  const decimals = idx >= 3 ? (val >= 100 ? 0 : 1) : 2;
+  return `${val.toFixed(decimals)} ${units[idx]}`;
+}
+
+function formatCheckTimestamp(dateValue) {
+  if (!dateValue) return '—';
+  const d = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function computeAcerSnid(serial) {
+  const s = String(serial || '').trim();
+  if (s.length !== 22) return null;
+  const mid = parseInt(s.slice(13, 18), 16);
+  if (Number.isNaN(mid)) return null;
+  const ch = s[19].toUpperCase();
+  const last = ch >= 'A' && ch <= 'Z' ? (ch.charCodeAt(0) - 55) : parseInt(ch, 10);
+  if (Number.isNaN(last)) return null;
+  return `${s.slice(10, 13)}${String(mid).padStart(6, '0')}${String(last).padStart(2, '0')}`;
+}
+
+function formatTotalStorage(gb) {
+  if (!Number.isFinite(gb) || gb <= 0) return '—';
+  if (gb > 999) {
+    const tb = Math.round((gb / 1000) * 10) / 10;
+    const tbText = Number.isInteger(tb) ? String(tb) : tb.toFixed(1);
+    return `${tbText} TB Total`;
+  }
+  return `${Math.round(gb)} GB Total`;
+}
+
 const ToggleWidget = ({ checked, disabled = false, onChange, className = 'p-4', children }) => (
   <div
     role="button"
@@ -160,7 +205,7 @@ function formatCpuName(raw) {
 function formatGpuName(raw) {
   if (!raw) return '—';
   return String(raw)
-    .replace(/\(R\)|\(TM\)|Laptop GPU|Max-Q/gi, ' ')
+    .replace(/\(R\)|\(TM\)|\bLaptop\s+GPU\b|\bLaptop\b|\bMax-Q\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^NVIDIA\s+GeForce\s+/i, 'Nvidia ')
@@ -191,83 +236,163 @@ function findModelArtwork(deviceName, catalog) {
   return best;
 }
 
-// --- SMOOTH CURVE USAGE GRAPH ---
-function buildSmoothSplinePath(pts) {
-  if (pts.length < 2) return '';
-  let d = `M ${pts[0].x.toFixed(2)},${pts[0].y.toFixed(2)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-    d += ` C ${cp1x.toFixed(2)},${cp1y.toFixed(2)} ${cp2x.toFixed(2)},${cp2y.toFixed(2)} ${p2.x.toFixed(2)},${p2.y.toFixed(2)}`;
-  }
-  return d;
-}
+// --- POINT-SPIKE TELEMETRY GRAPH ---
+const MiniGraph = ({ data, color, height = 40, showGrid = false, showAxes = false, timeLabels = null }) => {
+  const wrapRef = useRef(null);
+  const [boxWidth, setBoxWidth] = useState(440);
+  const [hoverIndex, setHoverIndex] = useState(null);
 
-const MiniGraph = ({ data, color, height = 40, showGrid = false, showAxes = false }) => {
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const update = () => {
+      const w = Math.round(el.clientWidth);
+      if (w > 40) setBoxWidth(w);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   if (!data || data.length < 2) {
-    return <div className="w-full bg-black/40 rounded-lg" style={{ height }} />;
+    return <div ref={wrapRef} className="w-full bg-black/40 rounded-lg" style={{ height }} />;
   }
-  const w = 220;
+
+  const w = boxWidth;
   const h = height;
-  const padT = 5;
-  const padB = 5;
-  const plotH = h - padT - padB;
-  const pts = data.map((v, i) => ({
-    x: (i / (data.length - 1)) * w,
-    y: padT + (1 - Math.min(100, Math.max(0, v)) / 100) * plotH,
-  }));
-  const linePath = buildSmoothSplinePath(pts);
-  const last = pts[pts.length - 1];
+  const padX = 6;
+  const padT = 8;
+  const padB = 8;
+  const plotW = Math.max(20, w - padX * 2);
+  const plotH = Math.max(12, h - padT - padB);
+
+  const pts = data.map((v, i) => {
+    const val = Math.min(100, Math.max(0, Math.round(Number(v) || 0)));
+    return {
+      val,
+      x: padX + (i / (data.length - 1)) * plotW,
+      y: padT + (1 - val / 100) * plotH,
+    };
+  });
+
+  const polylinePoints = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const first = pts[0];
-  const areaPath = `${linePath} L ${last.x.toFixed(2)},${h} L ${first.x.toFixed(2)},${h} Z`;
-  const gradId = `cg-${String(color).replace(/[^a-zA-Z0-9]/g, '')}-${h}`;
+  const last = pts[pts.length - 1];
+  const baselineY = (padT + plotH).toFixed(1);
+  const polygonPoints = `${first.x.toFixed(1)},${baselineY} ${polylinePoints} ${last.x.toFixed(1)},${baselineY}`;
+  const gradId = `spike-grad-${String(color).replace(/[^a-zA-Z0-9]/g, '')}-${h}`;
+  const hovered = hoverIndex !== null && pts[hoverIndex] ? pts[hoverIndex] : null;
+
+  const handleMouseMove = (e) => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const relX = e.clientX - rect.left;
+    const ratio = Math.max(0, Math.min(1, (relX - padX) / plotW));
+    const idx = Math.round(ratio * (pts.length - 1));
+    setHoverIndex(idx);
+  };
 
   return (
-    <div className="relative w-full overflow-hidden rounded-lg bg-black/35 border border-white/5" style={{ height }}>
-      {showAxes && (
-        <div className="pointer-events-none absolute inset-y-1 left-1.5 flex flex-col justify-between text-[8px] font-bold text-slate-500 z-10">
-          <span>100%</span>
-          <span>50%</span>
-          <span>0%</span>
+    <div className="w-full">
+      <div className="flex items-stretch gap-2">
+        {showAxes && (
+          <div className="flex flex-col justify-between text-[10px] font-semibold text-slate-400 tabular-nums py-1 shrink-0 w-8 text-right select-none" style={{ height }}>
+            <span>100%</span>
+            <span>75%</span>
+            <span>50%</span>
+            <span>25%</span>
+            <span>0%</span>
+          </div>
+        )}
+        <div
+          ref={wrapRef}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIndex(null)}
+          className="relative flex-1 overflow-hidden rounded-lg bg-black/35 border border-white/5 cursor-crosshair"
+          style={{ height }}
+        >
+          <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-full block">
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity="0.38" />
+                <stop offset="70%" stopColor={color} stopOpacity="0.08" />
+                <stop offset="100%" stopColor={color} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            {showGrid && [0, 0.25, 0.5, 0.75, 1].map((r, idx) => (
+              <line
+                key={`h-${idx}`}
+                x1={padX}
+                y1={padT + r * plotH}
+                x2={w - padX}
+                y2={padT + r * plotH}
+                stroke="rgba(255,255,255,0.06)"
+                strokeDasharray="3 3"
+                strokeWidth="1"
+              />
+            ))}
+            {showGrid && [0.25, 0.5, 0.75].map((r, idx) => (
+              <line
+                key={`v-${idx}`}
+                x1={padX + r * plotW}
+                y1={padT}
+                x2={padX + r * plotW}
+                y2={padT + plotH}
+                stroke="rgba(255,255,255,0.04)"
+                strokeDasharray="3 3"
+                strokeWidth="1"
+              />
+            ))}
+            <polygon points={polygonPoints} fill={`url(#${gradId})`} />
+            <polyline
+              points={polylinePoints}
+              fill="none"
+              stroke={color}
+              strokeWidth="1.9"
+              strokeLinecap="butt"
+              strokeLinejoin="miter"
+              strokeMiterlimit="10"
+            />
+            {hovered && (
+              <>
+                <line
+                  x1={hovered.x}
+                  y1={padT}
+                  x2={hovered.x}
+                  y2={padT + plotH}
+                  stroke="rgba(255,255,255,0.45)"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+                <circle cx={hovered.x} cy={hovered.y} r="6.5" fill={color} opacity="0.28" />
+                <circle cx={hovered.x} cy={hovered.y} r="3.2" fill="#ffffff" stroke={color} strokeWidth="1.6" />
+              </>
+            )}
+            <circle cx={last.x} cy={last.y} r="5.5" fill={color} opacity="0.25" />
+            <circle cx={last.x} cy={last.y} r="2.8" fill="#ffffff" stroke={color} strokeWidth="1.5" />
+          </svg>
+          {hovered && (
+            <div
+              className="pointer-events-none absolute top-1.5 px-2 py-0.5 rounded bg-black/85 border border-white/20 text-[11px] font-bold text-white tabular-nums shadow-lg"
+              style={{
+                left: Math.max(6, Math.min(w - 46, hovered.x - 18)),
+                color: '#ffffff',
+              }}
+            >
+              {hovered.val}%
+            </div>
+          )}
+        </div>
+      </div>
+      {Array.isArray(timeLabels) && timeLabels.length > 0 && (
+        <div className={`flex justify-between items-center mt-1.5 text-[10px] font-semibold text-slate-400 ${showAxes ? 'pl-10 pr-1' : 'px-1'}`}>
+          {timeLabels.map((lbl, idx) => (
+            <span key={idx}>{lbl}</span>
+          ))}
         </div>
       )}
-      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full h-full block">
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.42" />
-            <stop offset="75%" stopColor={color} stopOpacity="0.08" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {showGrid && [0.25, 0.5, 0.75].map((r, idx) => (
-          <line
-            key={idx}
-            x1="0"
-            y1={padT + r * plotH}
-            x2={w}
-            y2={padT + r * plotH}
-            stroke="rgba(255,255,255,0.06)"
-            strokeDasharray="3 3"
-            strokeWidth="0.8"
-          />
-        ))}
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={color}
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <circle cx={last.x} cy={last.y} r="5" fill={color} opacity="0.22" />
-        <circle cx={last.x} cy={last.y} r="2.5" fill="#ffffff" stroke={color} strokeWidth="1.5" />
-      </svg>
     </div>
   );
 };
@@ -698,6 +823,25 @@ const App = () => {
   const [uiTheme, setUiTheme] = useState(() => {
     try { return localStorage.getItem('nitro-ui-theme') || 'default'; } catch { return 'default'; }
   });
+  const [overlayThemeOverride, setOverlayThemeOverride] = useState(() => {
+    try { return localStorage.getItem('nitro-overlay-theme') || 'match'; } catch { return 'match'; }
+  });
+  const [customThemeMixes, setCustomThemeMixes] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('nitro-custom-theme-mixes') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeMixId, setActiveMixId] = useState(() => {
+    try { return localStorage.getItem('nitro-active-mix-id') || null; } catch { return null; }
+  });
+  const [isThemeMixOpen, setIsThemeMixOpen] = useState(false);
+  const [editingMixId, setEditingMixId] = useState(null);
+  const [mixName, setMixName] = useState('');
+  const [mixAppTheme, setMixAppTheme] = useState('default');
+  const [mixOverlayTheme, setMixOverlayTheme] = useState('match');
   const [installedCustomThemes, setInstalledCustomThemes] = useState(() => {
     try {
       const cached = JSON.parse(localStorage.getItem('nitro-installed-themes-cache') || '[]');
@@ -862,9 +1006,43 @@ const App = () => {
   };
 
   const handleUiThemeChange = (nextTheme) => {
-    if (nextTheme === uiTheme) return;
-    try { localStorage.setItem('nitro-ui-theme', nextTheme); } catch {}
+    if (nextTheme === uiTheme && !activeMixId) return;
+    try {
+      localStorage.setItem('nitro-ui-theme', nextTheme);
+      localStorage.removeItem('nitro-active-mix-id');
+      localStorage.setItem('nitro-overlay-theme', 'match');
+    } catch {}
+    setActiveMixId(null);
+    setOverlayThemeOverride('match');
+    if (nextTheme !== uiTheme) {
+      window.location.reload();
+    }
+  };
+
+  const handleApplyMix = (mix) => {
+    if (!mix) return;
+    try {
+      localStorage.setItem('nitro-active-mix-id', mix.id);
+      localStorage.setItem('nitro-overlay-theme', mix.overlayThemeId || 'match');
+      if (mix.appThemeId) localStorage.setItem('nitro-ui-theme', mix.appThemeId);
+    } catch {}
     window.location.reload();
+  };
+
+  const handleDeleteMix = (mixId) => {
+    setCustomThemeMixes(prev => {
+      const next = prev.filter(m => m.id !== mixId);
+      try { localStorage.setItem('nitro-custom-theme-mixes', JSON.stringify(next)); } catch {}
+      return next;
+    });
+    if (activeMixId === mixId) {
+      try {
+        localStorage.removeItem('nitro-active-mix-id');
+        localStorage.setItem('nitro-overlay-theme', 'match');
+      } catch {}
+      setActiveMixId(null);
+      setOverlayThemeOverride('match');
+    }
   };
 
   const handleAccentChange = (hex) => {
@@ -904,9 +1082,10 @@ const App = () => {
   const [telemetry, setTelemetry] = useState(null);
   const [notice, setNotice] = useState(null);
   const [usageHistory, setUsageHistory] = useState({
-    cpu: Array(30).fill(0),
-    gpu: Array(30).fill(0),
+    cpu: Array(60).fill(0),
+    gpu: Array(60).fill(0),
   });
+  const [telemetryWindow, setTelemetryWindow] = useState('60s');
   const [diagnosticsCopied, setDiagnosticsCopied] = useState(false);
 
   const [profile, setProfile] = useState({
@@ -966,7 +1145,11 @@ const App = () => {
   })());
   const [autoStartEnabled, setAutoStartEnabled] = useState(true);
   const [senseKeyOverride, setSenseKeyOverride] = useState(false);
+  const [modeSwitchHotkeyEnabled, setModeSwitchHotkeyEnabled] = useState(true);
+  const [lockKeysOsdEnabled, setLockKeysOsdEnabled] = useState(true);
+  const [senseKeySingleAction, setSenseKeySingleAction] = useState('open');
   const [refreshRateConfig, setRefreshRateConfig] = useState({ enabled: false, batteryRefreshHz: 60, currentHz: null, supportedHz: [] });
+  const [bluelightConfig, setBluelightConfig] = useState({ enabled: false, level: 35 });
   const [cpuBoostDisabled, setCpuBoostDisabled] = useState(false);
   const [appProfiles, setAppProfiles] = useState(() => {
     if (typeof window !== 'undefined' && !window.electron) {
@@ -1015,6 +1198,29 @@ const App = () => {
   });
   const [systemSpecs, setSystemSpecs] = useState(null);
 
+  // Component Health / Checkup state
+  const [healthBattery, setHealthBattery] = useState(null);
+  const [healthStorageRam, setHealthStorageRam] = useState(null);
+  const [healthTimestamps, setHealthTimestamps] = useState({ battery: null, disks: {}, ram: null, calibration: null });
+  const [healthChecking, setHealthChecking] = useState({ all: false, battery: false, diskId: null, ram: false, cleanup: false });
+  const [batteryUsageOpen, setBatteryUsageOpen] = useState(false);
+  const [copiedField, setCopiedField] = useState(null);
+  const [calibrationState, setCalibrationState] = useState({ running: false, statusText: null, error: null });
+  const [calibrationInfoOpen, setCalibrationInfoOpen] = useState(false);
+  const [cleanupNotice, setCleanupNotice] = useState(null);
+  useEffect(() => {
+    if (!cleanupNotice) return;
+    const timer = setTimeout(() => setCleanupNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [cleanupNotice]);
+  const [cleanupSettingsOpen, setCleanupSettingsOpen] = useState(false);
+  const [cleanupOptions, setCleanupOptions] = useState({
+    userTemp: true,
+    windowsTemp: true,
+    shaderCache: false,
+    recycleBin: false,
+  });
+
   // Windows Update & Nitro Hub Update & HackBGRT state
   const [wuStatus, setWuStatus] = useState('idle');
   const [wuResult, setWuResult] = useState(null);
@@ -1033,6 +1239,12 @@ const App = () => {
   const [hackbgrtMissing, setHackbgrtMissing] = useState(false);
   const [hackbgrtInstallStatus, setHackbgrtInstallStatus] = useState('idle');
   const [hackbgrtInstallMsg, setHackbgrtInstallMsg] = useState('');
+  const [bootCustomEnabled, setBootCustomEnabled] = useState(() => {
+    try { return localStorage.getItem('nitro-boot-custom-enabled') === 'true'; } catch { return false; }
+  });
+  const [bootBitlockerBlocked, setBootBitlockerBlocked] = useState(false);
+  const [hackbgrtUninstallStatus, setHackbgrtUninstallStatus] = useState('idle');
+  const [hackbgrtUninstallMsg, setHackbgrtUninstallMsg] = useState('');
 
   const lightingDebounceRef = useRef(null);
 
@@ -1048,8 +1260,8 @@ const App = () => {
       const res = await window.electron?.invoke('hackbgrt-check-update');
       if (res) setHackbgrtUpdate({ ...res, checking: false });
       else setHackbgrtUpdate(prev => ({ ...prev, checking: false }));
-    } catch (err) {
-      setHackbgrtUpdate(prev => ({ ...prev, checking: false, ok: false, error: err.message }));
+    } catch {
+      setHackbgrtUpdate(prev => ({ ...prev, checking: false, ok: false, error: 'Could not check for HackBGRT updates. (Error NH-BGRT04)' }));
     }
   };
 
@@ -1069,8 +1281,20 @@ const App = () => {
     window.electron?.invoke('get-sense-key-override')
       .then(res => { if (res && typeof res.enabled === 'boolean') setSenseKeyOverride(res.enabled); })
       .catch(() => {});
+    window.electron?.invoke('get-hotkey-config')
+      .then(res => {
+        if (res?.ok) {
+          if (typeof res.modeSwitchHotkeyEnabled === 'boolean') setModeSwitchHotkeyEnabled(res.modeSwitchHotkeyEnabled);
+          if (typeof res.lockKeysOsdEnabled === 'boolean') setLockKeysOsdEnabled(res.lockKeysOsdEnabled);
+          if (res.senseKeySingleAction === 'cycle' || res.senseKeySingleAction === 'open') setSenseKeySingleAction(res.senseKeySingleAction);
+        }
+      })
+      .catch(() => {});
     window.electron?.invoke('get-refresh-rate-config')
       .then(res => { if (res) setRefreshRateConfig(res); })
+      .catch(() => {});
+    window.electron?.invoke('get-bluelight-config')
+      .then(res => { if (res && typeof res.enabled === 'boolean') setBluelightConfig({ enabled: res.enabled, level: res.level ?? 35 }); })
       .catch(() => {});
     window.electron?.invoke('get-cpu-boost-config')
       .then(res => { if (res && typeof res.disabled === 'boolean') setCpuBoostDisabled(res.disabled); })
@@ -1191,8 +1415,10 @@ const App = () => {
         };
         const cpuFan = calcFan('Cpu');
         const gpuFan = calcFan('Gpu');
-        const cpuLoadVal = Math.round((opMode === 'Performance' ? 54 : opMode === 'Quiet' ? 22 : 38) + wave * 12);
-        const gpuLoadVal = Math.round((opMode === 'Performance' ? 66 : opMode === 'Quiet' ? 18 : 44) - wave * 10);
+        const cpuBase = opMode === 'Performance' ? 54 : opMode === 'Quiet' ? 22 : 38;
+        const gpuBase = opMode === 'Performance' ? 66 : opMode === 'Quiet' ? 18 : 44;
+        const cpuLoadVal = Math.max(4, Math.min(98, Math.round(cpuBase + (Math.random() - 0.5) * 26)));
+        const gpuLoadVal = Math.max(4, Math.min(98, Math.round(gpuBase + (Math.random() - 0.5) * 24)));
         setTelemetry({
           onAcPower: true,
           powerLimit: 'None',
@@ -1215,8 +1441,8 @@ const App = () => {
           ],
         });
         setUsageHistory(prev => ({
-          cpu: [...prev.cpu, cpuLoadVal].slice(-30),
-          gpu: [...prev.gpu, gpuLoadVal].slice(-30),
+          cpu: [...prev.cpu, cpuLoadVal].slice(-300),
+          gpu: [...prev.gpu, gpuLoadVal].slice(-300),
         }));
       };
       emitDemo();
@@ -1250,6 +1476,13 @@ const App = () => {
     });
     const unsubNotice = api.onNotice(n => {
       setNotice(n);
+      if (n?.kind === 'CalibrationFinished') {
+        setCalibrationState({ running: false, statusText: 'Battery calibration completed.', error: null });
+      } else if (n?.kind === 'CalibrationInterrupted') {
+        setCalibrationState({ running: false, statusText: null, error: 'Calibration interrupted (sleep or shutdown).' });
+      } else if (n?.kind === 'CalibrationStoppedUnplugged') {
+        setCalibrationState({ running: false, statusText: null, error: 'Calibration stopped: AC adapter unplugged.' });
+      }
       setTimeout(() => setNotice(prev => (prev === n ? null : prev)), 5000);
     });
     const unsubTelemetry = api.onTelemetry(t => {
@@ -1257,8 +1490,8 @@ const App = () => {
       setServiceConnected(true);
       setTelemetry(t);
       setUsageHistory(prev => ({
-        cpu: [...prev.cpu, Math.round(t.cpuLoad || 0)].slice(-30),
-        gpu: [...prev.gpu, Math.round(t.gpuLoad || 0)].slice(-30),
+        cpu: [...prev.cpu, Math.round(t.cpuLoad || 0)].slice(-300),
+        gpu: [...prev.gpu, Math.round(t.gpuLoad || 0)].slice(-300),
       }));
     });
 
@@ -1307,6 +1540,69 @@ const App = () => {
   const effectiveSecondaryAccent = isCyberpunk
     ? '#ff003c'
     : (activeCustomTheme?.secondaryAccent || (scenarioThemeActive ? scenarioPalette.secondary : effectiveAccent));
+
+  useEffect(() => {
+    const resolvedId = overlayThemeOverride === 'match' ? uiTheme : overlayThemeOverride;
+    let payload;
+    if (resolvedId === 'cyberpunk') {
+      payload = {
+        uiTheme: 'cyberpunk',
+        accent: cyberAccent,
+        secondaryAccent: '#ff003c',
+        isCyberpunk: true,
+        isGlitch: true,
+        isMono: true,
+        isSquare: true,
+      };
+    } else if (resolvedId === 'default') {
+      payload = {
+        uiTheme: 'default',
+        accent: defaultThemeAccent,
+        secondaryAccent: defaultThemeSecondary,
+        isCyberpunk: false,
+        isGlitch: false,
+        isMono: false,
+        isSquare: false,
+      };
+    } else {
+      const customOverlay = installedCustomThemes.find(t => t.id === resolvedId);
+      if (customOverlay) {
+        const cAccent = customThemeAccents[customOverlay.id] || customOverlay.accent || '#00e5ff';
+        payload = {
+          uiTheme: customOverlay.id,
+          accent: cAccent,
+          secondaryAccent: customOverlay.secondaryAccent || cAccent,
+          isCyberpunk: false,
+          isGlitch: customOverlay.logoEffect === 'glitch',
+          isMono: customOverlay.font === 'mono',
+          isSquare: customOverlay.radius === 'square',
+        };
+      } else {
+        payload = {
+          uiTheme,
+          accent: effectiveAccent,
+          secondaryAccent: effectiveSecondaryAccent,
+          isCyberpunk,
+          isGlitch: isCyberpunk || activeCustomTheme?.logoEffect === 'glitch',
+          isMono: isCyberpunk || activeCustomTheme?.font === 'mono',
+          isSquare: isCyberpunk || activeCustomTheme?.radius === 'square',
+        };
+      }
+    }
+    window.electron?.invoke('osd:set-theme', payload).catch(() => {});
+  }, [
+    uiTheme,
+    overlayThemeOverride,
+    cyberAccent,
+    defaultThemeAccent,
+    defaultThemeSecondary,
+    installedCustomThemes,
+    customThemeAccents,
+    effectiveAccent,
+    effectiveSecondaryAccent,
+    isCyberpunk,
+    activeCustomTheme,
+  ]);
 
   const fanMode = (telemetry?.effectiveMode || profile.mode || 'Auto').toLowerCase();
   const cpuFanTelemetry = telemetry?.fans?.find(f => f.id === 'Cpu');
@@ -1556,11 +1852,14 @@ const App = () => {
     setIsBootInstructionsOpen(true);
   };
 
+  const BITLOCKER_LEARN_URL = 'https://pureinfotech.com/disable-suspend-bitlocker-windows-11/#:~:text=on%20Windows%2011-,Disable%20BitLocker%20permanently%20on%20Windows%2011,-If%20you%20want';
+
   const handleBootApply = async () => {
     if (!bootFile || !bootInstructionsRead) return;
     setBootStatus('applying');
     setBootMsg('');
     setHackbgrtMissing(false);
+    setBootBitlockerBlocked(false);
     try {
       // Decode any image format (PNG, JPG, BMP) via browser bitmap + canvas -> PNG for Electron nativeImage
       const bitmap = await createImageBitmap(bootFile);
@@ -1584,22 +1883,24 @@ const App = () => {
       const res = await window.electron?.invoke('hackbgrt-apply', { dataBase64, name: bootFile.name });
       if (res?.ok) {
         setBootStatus('success');
-        setBootMsg('Boot logo applied! Restart to apply changes.');
+        setBootMsg(res.msg || 'Boot logo applied! Restart to apply changes.');
         setBootRestartNotice(true);
         refreshHackbgrtStatus();
       } else {
         setBootStatus('error');
         setBootMsg(res?.msg || 'Unknown error');
+        if (res?.bitlockerBlocked) setBootBitlockerBlocked(true);
         if (res?.notInstalled) setHackbgrtMissing(true);
       }
-    } catch (err) {
-      setBootStatus('error'); setBootMsg(err.message);
+    } catch {
+      setBootStatus('error'); setBootMsg('Could not apply the custom boot logo. (Error NH-BGRT02)');
     }
   };
 
   const handleHackbgrtInstall = async () => {
     setHackbgrtInstallStatus('installing');
     setHackbgrtInstallMsg('');
+    setBootBitlockerBlocked(false);
     try {
       const res = await window.electron?.invoke('install-hackbgrt');
       if (res?.ok) {
@@ -1610,10 +1911,33 @@ const App = () => {
       } else {
         setHackbgrtInstallStatus('error');
         setHackbgrtInstallMsg(res?.msg || 'Unknown error');
+        if (res?.bitlockerBlocked) setBootBitlockerBlocked(true);
       }
-    } catch (err) {
+    } catch {
       setHackbgrtInstallStatus('error');
-      setHackbgrtInstallMsg(err.message);
+      setHackbgrtInstallMsg('Could not install the boot logo tool. (Error NH-BGRT02)');
+    }
+  };
+
+  const handleHackbgrtUninstall = async () => {
+    setHackbgrtUninstallStatus('uninstalling');
+    setHackbgrtUninstallMsg('');
+    try {
+      const res = await window.electron?.invoke('uninstall-hackbgrt');
+      if (res?.ok) {
+        setHackbgrtUninstallStatus('done');
+        setHackbgrtUninstallMsg(res.msg || 'HackBGRT uninstalled and default boot manager restored.');
+        setBootStatus('idle');
+        setBootMsg('');
+        setBootRestartNotice(true);
+        refreshHackbgrtStatus();
+      } else {
+        setHackbgrtUninstallStatus('error');
+        setHackbgrtUninstallMsg(res?.msg || 'Uninstall failed.');
+      }
+    } catch {
+      setHackbgrtUninstallStatus('error');
+      setHackbgrtUninstallMsg('Could not remove the custom boot logo. (Error NH-BGRT03)');
     }
   };
 
@@ -1700,38 +2024,97 @@ const App = () => {
     <div className="flex flex-1 overflow-hidden">
       {/* LEFT: My Rig + Usage graphs */}
       <div className="w-[280px] shrink-0 border-r border-white/10 p-5 flex flex-col gap-4 overflow-y-auto bg-black/30">
-        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10 space-y-2.5">
-          <div className="flex items-center gap-2 mb-1">
-            <Cpu size={14} style={{ color: 'var(--accent)' }} />
-            <span className="text-xs font-black text-white tracking-wide">My rig</span>
-          </div>
-          {[
-            { label: 'System', value: matchedModel?.Title || snapshot?.deviceName || 'Detecting...' },
-            { label: 'Processor', value: formatCpuName(snapshot?.cpuName) },
-            { label: 'Graphics', value: formatGpuName(snapshot?.gpuName) },
-            { label: 'Memory', value: systemSpecs?.totalRamGb ? `${systemSpecs.totalRamGb} GB RAM` : '—' },
-            { label: 'Storage', value: systemSpecs?.totalStorageGb ? `${systemSpecs.totalStorageGb} GB Total` : '—' },
-            { label: 'Windows', value: systemSpecs?.windowsName || 'Windows' },
-            { label: 'BIOS', value: snapshot?.biosVersion || '—' },
-          ].map((row, idx) => (
-            <div key={idx} className="flex items-center justify-between gap-2 text-[11px] border-b border-white/5 pb-1.5 last:border-b-0 last:pb-0">
-              <span className="text-slate-400 font-semibold shrink-0">{row.label}</span>
-              <span className="text-white font-semibold text-right leading-tight">{row.value}</span>
-            </div>
-          ))}
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10">
+          {(() => {
+            const rigSerial = snapshot?.serialNumber || systemSpecs?.serialNumber || (!window.electron ? 'NHQFHSI001234567893400' : '—');
+            const rigSnid = snapshot?.snid || computeAcerSnid(rigSerial);
+            const rigRows = [
+              { label: 'System', value: matchedModel?.Title || snapshot?.deviceName || systemSpecs?.model || (!window.electron ? 'Nitro AN515-58' : 'Detecting...') },
+              { label: 'Processor', value: snapshot?.cpuName ? formatCpuName(snapshot.cpuName) : (!window.electron ? 'Core i7-12700H' : formatCpuName(snapshot?.cpuName)) },
+              { label: 'Graphics', value: snapshot?.gpuName ? formatGpuName(snapshot.gpuName) : (!window.electron ? 'Nvidia RTX 4060' : formatGpuName(snapshot?.gpuName)) },
+              { label: 'Memory', value: systemSpecs?.totalRamGb ? `${systemSpecs.totalRamGb} GB RAM` : (!window.electron ? '16 GB RAM' : '—') },
+              { label: 'Storage', value: systemSpecs?.totalStorageGb ? formatTotalStorage(systemSpecs.totalStorageGb) : (!window.electron ? formatTotalStorage(1536) : '—') },
+              { label: 'Windows', value: systemSpecs?.windowsName || (!window.electron ? 'Windows 11 Home' : 'Windows') },
+              { label: 'BIOS', value: snapshot?.biosVersion || systemSpecs?.biosVersion || (!window.electron ? 'V2.14' : '—') },
+              { label: 'Serial Number', value: rigSerial, stacked: true },
+              ...(rigSnid ? [{ label: 'SNID', value: rigSnid, stacked: true }] : []),
+            ];
+            const copyAllText = rigRows
+              .filter(r => r.value && r.value !== '—' && r.value !== 'Detecting...')
+              .map(r => `${r.label}: ${r.value}`)
+              .join('\n');
+            const allCopied = copiedField === 'rig-all';
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-white/10">
+                  <div className="flex items-center gap-2">
+                    <Cpu size={14} style={{ color: 'var(--accent)' }} />
+                    <span className="text-xs font-black text-white tracking-wide">My rig</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard('rig-all', copyAllText)}
+                    title="Copy all system info"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-slate-300 hover:text-white transition-colors"
+                  >
+                    {allCopied ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+                    <span>{allCopied ? 'Copied' : 'Copy All'}</span>
+                  </button>
+                </div>
+                <div className="space-y-2.5">
+                  {rigRows.map((row, idx) => {
+                    const copyKey = `rig-${row.label}`;
+                    const isCopied = copiedField === copyKey;
+                    const copyBtn = row.value && row.value !== '—' && row.value !== 'Detecting...' && (
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(copyKey, row.value)}
+                        title={`Copy ${row.label}`}
+                        className={`p-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition-opacity shrink-0 ${
+                          isCopied ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        {isCopied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+                      </button>
+                    );
+                    if (row.stacked) {
+                      return (
+                        <div key={idx} className="group flex flex-col gap-0.5 text-[11px] border-b border-white/5 pb-1.5 last:border-b-0 last:pb-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-400 font-semibold">{row.label}</span>
+                            {copyBtn}
+                          </div>
+                          <span className="text-white font-semibold leading-tight break-all select-text">{row.value}</span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={idx} className="group flex items-center justify-between gap-2 text-[11px] border-b border-white/5 pb-1.5 last:border-b-0 last:pb-0">
+                        <span className="text-slate-400 font-semibold shrink-0">{row.label}</span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-white font-semibold text-right leading-tight truncate">{row.value}</span>
+                          {copyBtn}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         <div className="space-y-3 mt-auto">
           <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-[10px] font-bold text-slate-400 tracking-widest">GPU Usage</span>
+              <span className="text-xs font-bold text-slate-200 tracking-wider">GPU Usage</span>
               <span className="text-base font-black text-white tabular-nums">{gpuLoad}%</span>
             </div>
             <MiniGraph data={usageHistory.gpu} color={effectiveAccent} height={44} showGrid />
           </div>
           <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl p-4 border border-white/10">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-[10px] font-bold text-slate-400 tracking-widest">CPU Usage</span>
+              <span className="text-xs font-bold text-slate-200 tracking-wider">CPU Usage</span>
               <span className="text-base font-black text-white tabular-nums">{cpuLoad}%</span>
             </div>
             <MiniGraph data={usageHistory.cpu} color={effectiveAccent} height={44} showGrid />
@@ -2420,7 +2803,7 @@ const App = () => {
             {caps?.fanTable && (
               <div className="mt-5 pt-4 border-t border-white/10 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[10px] font-bold text-slate-400 tracking-widest">EC Curve:</span>
+                  <span className="text-xs font-bold text-slate-200 tracking-wider">EC Curve:</span>
                   {['Standard', 'Faster', 'Fastest'].map(t => (
                     <button key={t} onClick={() => pushProfile(p => ({ ...p, fanTable: t }))}
                       className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium tracking-wider ${
@@ -2815,274 +3198,297 @@ const App = () => {
 
   const personalPanelJSX = (
     <div className="flex-1 p-5 overflow-y-auto">
-      <div className="max-w-5xl mx-auto space-y-5">
-        {/* 1. TOP-MOST: Big Live Keyboard Preview Widget */}
-        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col gap-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-xs font-black text-white tracking-widest flex items-center gap-2">
-              <Keyboard size={15} style={{ color: 'var(--accent)' }} /> Live Keyboard Preview
+      <div className="w-full space-y-4">
+        {/* TOP BANNER */}
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white tracking-wider flex items-center gap-2">
+              <Keyboard size={18} style={{ color: 'var(--accent)' }} /> Keyboard Lighting
             </h3>
-            <div className="flex items-center gap-2">
-              {hasRgbKeyboard && rgbPanelTab === 'static' && (
-                <button onClick={() => setSyncAll(!syncAll)}
-                  className={`flex items-center gap-1 text-xs font-semibold tracking-wider px-2.5 py-1 rounded-lg border transition-all ${syncAll ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'border-white/10 text-slate-400 hover:border-white/25'}`}>
-                  <Layers size={10} /> Sync All
-                </button>
-              )}
-              <span className="text-[9px] font-bold tracking-widest px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-slate-300">
-                {hasRgbKeyboard ? kbLighting.effect : 'Single-Color Backlight'} · {kbLighting.brightness ?? 100}%
-              </span>
-            </div>
+            <p className="text-xs text-slate-300 mt-0.5">Customize your keyboard lighting effects.</p>
           </div>
-
-          <KeyboardPreview
-            lighting={hasRgbKeyboard ? kbLighting : singleColorPreviewLighting}
-            interactive={hasRgbKeyboard && rgbPanelTab === 'static'}
-            onZoneClick={(zoneIdx) => {
-              if (hasRgbKeyboard && rgbPanelTab === 'static' && kbLighting.effect === 'Static') {
-                toggleZoneOn(zoneIdx);
-              }
-            }}
-          />
-
-          {/* Zonal RGB Color Changer — Static Page Only */}
-          {hasRgbKeyboard && rgbPanelTab === 'static' && (
-            <div className="grid grid-cols-4 gap-3 pt-1">
-              {(kbLighting.zones || DEFAULT_LIGHTING.zones).map((z, idx) => (
-                <div key={idx} className="bg-black/40 rounded-xl px-3.5 py-2.5 border border-white/10 flex items-center justify-between">
-                  <button onClick={() => toggleZoneOn(idx)} className={`text-xs font-medium ${z.on ? 'text-slate-200' : 'text-slate-600 line-through'}`}>
-                    {ZONE_NAMES[idx] || `Z${idx + 1}`}
-                  </button>
-                  <label className="relative cursor-pointer">
-                    <div className="w-6 h-6 rounded-lg border border-white/20" style={{ backgroundColor: z.color, opacity: z.on ? 1 : 0.3 }}>
-                      <input type="color" value={z.color} onChange={(e) => updateZoneColor(idx, e.target.value)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-                    </div>
-                  </label>
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            {hasRgbKeyboard && rgbPanelTab === 'static' && (
+              <button onClick={() => setSyncAll(!syncAll)}
+                className={`flex items-center gap-1 text-xs font-semibold tracking-wider px-2.5 py-1 rounded-lg border transition-all ${syncAll ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'border-white/10 text-slate-400 hover:border-white/25'}`}>
+                <Layers size={10} /> Sync All
+              </button>
+            )}
+            <span className="text-[10px] font-bold tracking-widest px-3 py-1 rounded-full bg-white/5 border border-white/10 text-slate-300">
+              {hasRgbKeyboard ? kbLighting.effect : 'Single-Color Backlight'} · {kbLighting.brightness ?? 100}%
+            </span>
+            {hasRgbKeyboard && (
+              <button onClick={() => { setRgbPanelTab('static'); pushLighting(DEFAULT_LIGHTING, true); }} title="Reset Lighting" className="p-2 hover:bg-white/5 rounded-lg border border-white/10" style={{ color: 'var(--accent)' }}>
+                <RefreshCw size={14} />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* 2. MIDDLE: Lighting Controls (Static vs Animated, or Single-Color Brightness) */}
-        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 space-y-4">
-          {!hasRgbKeyboard ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-black text-white tracking-wider">Keyboard Backlight Brightness</div>
-                  <div className="text-[10px] text-slate-400">Single-color backlight detected (RGB zones are not supported on this model)</div>
-                </div>
-                <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>{kbLighting.brightness ?? 100}%</span>
+        {/* MAIN 2-COLUMN LAYOUT */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* LEFT: Live Keyboard Preview + Effect Settings */}
+          <div className={`${hasRgbKeyboard ? 'lg:col-span-8' : 'lg:col-span-12'} space-y-4`}>
+            {/* Live Keyboard Preview */}
+            <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col gap-4">
+              <div className="flex justify-between items-center">
+                <h3 className="text-xs font-black text-white tracking-widest flex items-center gap-2">
+                  <Keyboard size={18} style={{ color: 'var(--accent)' }} /> Live Keyboard Preview
+                </h3>
               </div>
-              <FilledSlider
-                min={0}
-                max={100}
-                step={25}
-                value={kbLighting.brightness ?? 100}
-                onChange={(e) => pushLighting({ ...kbLighting, brightness: parseInt(e.target.value, 10) })}
+
+              <KeyboardPreview
+                lighting={hasRgbKeyboard ? kbLighting : singleColorPreviewLighting}
+                interactive={hasRgbKeyboard && rgbPanelTab === 'static'}
+                brand={activeBrand}
+                onZoneClick={(zoneIdx) => {
+                  if (hasRgbKeyboard && rgbPanelTab === 'static' && kbLighting.effect === 'Static') {
+                    toggleZoneOn(zoneIdx);
+                  }
+                }}
               />
-            </div>
-          ) : (
-          <>
-          <div className="flex items-center gap-3">
-            <div className="flex flex-1 bg-black/50 p-1 rounded-xl border border-white/10">
-              {[
-                { id: 'static', label: 'Static' },
-                { id: 'animated', label: 'Animated' },
-              ].map(tab => (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    setRgbPanelTab(tab.id);
-                    if (tab.id === 'static' && kbLighting.effect !== 'Static') {
-                      setLastAnimatedEffect(kbLighting.effect);
-                      try { localStorage.setItem('nitro-last-animated-effect', kbLighting.effect); } catch {}
-                      selectLightingEffect('Static');
-                    } else if (tab.id === 'animated' && kbLighting.effect === 'Static') {
-                      selectLightingEffect(lastAnimatedEffect || 'Wave');
-                    }
-                  }}
-                  className={`flex-1 py-2 rounded-lg text-xs font-medium tracking-wider transition-all ${
-                    rgbPanelTab === tab.id ? 'text-black shadow' : 'text-slate-400 hover:text-white'
-                  }`}
-                  style={rgbPanelTab === tab.id ? { backgroundColor: 'var(--accent)' } : undefined}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            <button onClick={() => { setRgbPanelTab('static'); pushLighting(DEFAULT_LIGHTING, true); }} title="Reset Lighting" className="p-2.5 hover:bg-white/5 rounded-lg border border-white/10" style={{ color: 'var(--accent)' }}>
-              <RefreshCw size={14} />
-            </button>
-          </div>
 
-          {rgbPanelTab === 'static' ? (
-            /* ---- STATIC CONTROLS ---- */
-            <div className="grid grid-cols-12 gap-5 items-center pt-1">
-              <div className="col-span-6">
-                <label className="text-[9px] font-black text-slate-400 tracking-widest block mb-2">Color presets</label>
-                <div className="flex gap-2.5 flex-wrap items-center">
-                  {rgbProfiles.map((p, idx) => (
-                    <div key={idx} className="relative group">
-                      <button
-                        onClick={() => pushLighting({
-                          ...kbLighting,
-                          effect: 'Static',
-                          effectColor: p[0],
-                          zones: p.map(color => ({ on: true, color })),
-                        }, true)}
-                        className={`w-9 h-9 rounded-lg border-2 overflow-hidden flex flex-wrap transition-all hover:scale-110 ${(kbLighting.zones?.[0]?.color || '') === p[0] ? 'border-white scale-105' : 'border-transparent'}`}
-                        style={{ boxShadow: `0 0 10px ${p[0]}40` }}
-                      >
-                        {p.map((c, i) => <div key={i} className="w-1/2 h-1/2" style={{ backgroundColor: c }} />)}
+              {/* Zonal RGB Color Changer — Static Page Only */}
+              {hasRgbKeyboard && rgbPanelTab === 'static' && (
+                <div className="grid grid-cols-4 gap-3 pt-1">
+                  {(kbLighting.zones || DEFAULT_LIGHTING.zones).map((z, idx) => (
+                    <div key={idx} className="bg-black/40 rounded-xl px-3.5 py-2.5 border border-white/10 flex items-center justify-between">
+                      <button onClick={() => toggleZoneOn(idx)} className={`text-xs font-medium ${z.on ? 'text-slate-200' : 'text-slate-600 line-through'}`}>
+                        {ZONE_NAMES[idx] || `Z${idx + 1}`}
                       </button>
-                      {rgbProfiles.length > 1 && (
-                        <button
-                          type="button"
-                          title="Delete preset"
-                          onClick={(e) => { e.stopPropagation(); deleteRgbPreset(idx); }}
-                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black border border-white/30 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 hover:border-red-400"
-                        >
-                          <X size={9} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-
-                  {showAddPreset ? (
-                    <div className="flex items-center gap-1.5 bg-black/60 border border-white/15 rounded-lg px-2 py-1">
-                      <input
-                        type="color"
-                        value={newPresetColor}
-                        onChange={(e) => setNewPresetColor(e.target.value)}
-                        className="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => addRgbPreset(newPresetColor)}
-                        className="px-2.5 py-1 rounded text-xs font-semibold text-black"
-                        style={{ backgroundColor: 'var(--accent)' }}
-                      >
-                        Add
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowAddPreset(false)}
-                        className="p-0.5 text-slate-400 hover:text-white"
-                      >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      title="Add color preset"
-                      onClick={() => setShowAddPreset(true)}
-                      className="w-9 h-9 rounded-lg border border-dashed border-white/25 bg-black/40 hover:border-[var(--accent)] text-slate-300 hover:text-white flex items-center justify-center transition-all"
-                    >
-                      <Plus size={15} />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="col-span-6">
-                <div className="flex justify-between mb-2">
-                  <label className="text-[9px] font-black text-slate-400 tracking-widest">Brightness</label>
-                  <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>{kbLighting.brightness}%</span>
-                </div>
-                <FilledSlider min={0} max={100} step={25} value={kbLighting.brightness} onChange={(e) => pushLighting({ ...kbLighting, effect: 'Static', brightness: parseInt(e.target.value, 10) })} />
-              </div>
-            </div>
-          ) : (
-            /* ---- ANIMATED CONTROLS ---- */
-            <div className="space-y-4 pt-1">
-              <div>
-                <label className="text-[9px] font-black text-slate-400 tracking-widest block mb-2">Animation Effects</label>
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                  {supportedEffects.filter(e => e !== 'Static').slice(0, 12).map(eff => {
-                    const meta = EFFECT_META[eff] || { name: eff, icon: Sparkles };
-                    const IconComp = meta.icon;
-                    const active = kbLighting.effect === eff;
-                    return (
-                      <button key={eff} onClick={() => selectLightingEffect(eff)}
-                        className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 transition-all ${
-                          active ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'bg-black/40 border-white/10 text-slate-400 hover:border-white/25'
-                        }`}>
-                        <IconComp size={15} style={{ color: active ? 'var(--accent)' : undefined }} />
-                        <span className="text-[8px] font-medium tracking-widest truncate w-full text-center">{meta.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-5 items-center">
-                <div className="col-span-5">
-                  <div className="flex justify-between mb-1.5">
-                    <label className="text-[9px] font-black text-slate-400 tracking-widest">
-                      Speed ({EFFECT_META[kbLighting.effect]?.name || kbLighting.effect})
-                    </label>
-                    <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>LVL {kbLighting.speed}</span>
-                  </div>
-                  <FilledSlider
-                    min={1}
-                    max={9}
-                    step={1}
-                    value={kbLighting.speed}
-                    onChange={(e) => updateEffectSpeed(parseInt(e.target.value, 10))}
-                  />
-                </div>
-                <div className="col-span-4">
-                  <div className="flex justify-between mb-1.5">
-                    <label className="text-[9px] font-black text-slate-400 tracking-widest">Brightness</label>
-                    <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>{kbLighting.brightness}%</span>
-                  </div>
-                  <FilledSlider min={0} max={100} step={25} value={kbLighting.brightness} onChange={(e) => pushLighting({ ...kbLighting, brightness: parseInt(e.target.value, 10) })} />
-                </div>
-                <div className="col-span-3 flex items-center justify-end gap-3">
-                  {SINGLE_COLOR_EFFECTS.has(kbLighting.effect) && (
-                    <div className="flex items-center gap-2">
-                      <label className="text-[9px] font-black text-slate-400 tracking-widest">Color</label>
                       <label className="relative cursor-pointer">
-                        <div className="w-7 h-7 rounded-lg border border-white/25" style={{ backgroundColor: kbLighting.effectColor || '#00e5ff' }}>
-                          <input type="color" value={kbLighting.effectColor || '#00e5ff'} onChange={(e) => pushLighting({ ...kbLighting, effectColor: e.target.value }, false)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                        <div className="w-6 h-6 rounded-lg border border-white/20" style={{ backgroundColor: z.color, opacity: z.on ? 1 : 0.3 }}>
+                          <input type="color" value={z.color} onChange={(e) => updateZoneColor(idx, e.target.value)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
                         </div>
                       </label>
                     </div>
-                  )}
-                  {(kbLighting.effect === 'Wave' || kbLighting.effect === 'Shifting' || kbLighting.effect === 'Meteor') && (
-                    <div className="flex items-center gap-1">
-                      {['Left', 'Right'].map(dir => (
-                        <button key={dir} onClick={() => pushLighting({ ...kbLighting, direction: dir }, true)}
-                          className={`px-2.5 py-1 rounded-lg border text-xs font-medium ${
-                            kbLighting.direction === dir ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'bg-black/40 border-white/10 text-slate-400'
-                          }`}>
-                          {dir}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  ))}
                 </div>
-              </div>
+              )}
             </div>
-          )}
-          </>
-          )}
 
-          {caps?.keyboard?.backlightAutoOff && (
-            <div className="pt-3 border-t border-white/10">
-              <ToggleWidget
-                checked={Boolean(keyboardSettings.backlightAutoOff ?? snapshot?.keyboard?.backlightAutoOff)}
-                onChange={(val) => updateKeyboardSetting('backlightAutoOff', val)}
-                className="px-4 py-2.5"
-              >
-                <span className="text-xs font-bold text-slate-200 tracking-wider">Backlight Auto-Off</span>
-                <ToggleSwitch
-                  checked={Boolean(keyboardSettings.backlightAutoOff ?? snapshot?.keyboard?.backlightAutoOff)}
-                  onChange={(val) => updateKeyboardSetting('backlightAutoOff', val)}
-                />
-              </ToggleWidget>
+            {/* Effect Settings */}
+            <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 space-y-4">
+              {!hasRgbKeyboard ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-black text-white tracking-wider">Keyboard Backlight Brightness</div>
+                      <div className="text-[10px] text-slate-400">Single-color backlight detected (RGB zones are not supported on this model)</div>
+                    </div>
+                    <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>{kbLighting.brightness ?? 100}%</span>
+                  </div>
+                  <FilledSlider
+                    min={0}
+                    max={100}
+                    step={25}
+                    value={kbLighting.brightness ?? 100}
+                    onChange={(e) => pushLighting({ ...kbLighting, brightness: parseInt(e.target.value, 10) })}
+                  />
+                </div>
+              ) : rgbPanelTab === 'static' ? (
+                <div className="grid grid-cols-12 gap-5 items-center">
+                  <div className="col-span-6">
+                    <label className="text-xs font-bold text-slate-200 tracking-wider block mb-2">Color presets</label>
+                    <div className="flex gap-2.5 flex-wrap items-center">
+                      {rgbProfiles.map((p, idx) => (
+                        <div key={idx} className="relative group">
+                          <button
+                            onClick={() => pushLighting({
+                              ...kbLighting,
+                              effect: 'Static',
+                              effectColor: p[0],
+                              zones: p.map(color => ({ on: true, color })),
+                            }, true)}
+                            className={`w-9 h-9 rounded-lg border-2 overflow-hidden flex flex-wrap transition-all hover:scale-110 ${(kbLighting.zones?.[0]?.color || '') === p[0] ? 'border-white scale-105' : 'border-transparent'}`}
+                            style={{ boxShadow: `0 0 10px ${p[0]}40` }}
+                          >
+                            {p.map((c, i) => <div key={i} className="w-1/2 h-1/2" style={{ backgroundColor: c }} />)}
+                          </button>
+                          {rgbProfiles.length > 1 && (
+                            <button
+                              type="button"
+                              title="Delete preset"
+                              onClick={(e) => { e.stopPropagation(); deleteRgbPreset(idx); }}
+                              className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black border border-white/30 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600 hover:border-red-400"
+                            >
+                              <X size={9} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+
+                      {showAddPreset ? (
+                        <div className="flex items-center gap-1.5 bg-black/60 border border-white/15 rounded-lg px-2 py-1">
+                          <input
+                            type="color"
+                            value={newPresetColor}
+                            onChange={(e) => setNewPresetColor(e.target.value)}
+                            className="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => addRgbPreset(newPresetColor)}
+                            className="px-2.5 py-1 rounded text-xs font-semibold text-black"
+                            style={{ backgroundColor: 'var(--accent)' }}
+                          >
+                            Add
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowAddPreset(false)}
+                            className="p-0.5 text-slate-400 hover:text-white"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Add color preset"
+                          onClick={() => setShowAddPreset(true)}
+                          className="w-9 h-9 rounded-lg border border-dashed border-white/25 bg-black/40 hover:border-[var(--accent)] text-slate-300 hover:text-white flex items-center justify-center transition-all"
+                        >
+                          <Plus size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="col-span-6">
+                    <div className="flex justify-between mb-2">
+                      <label className="text-xs font-bold text-slate-200 tracking-wider">Brightness</label>
+                      <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>{kbLighting.brightness}%</span>
+                    </div>
+                    <FilledSlider min={0} max={100} step={25} value={kbLighting.brightness} onChange={(e) => pushLighting({ ...kbLighting, effect: 'Static', brightness: parseInt(e.target.value, 10) })} />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="text-xs font-black text-white tracking-wider">Effect Settings</div>
+                  <div className="grid grid-cols-12 gap-5 items-end">
+                    <div className="col-span-5">
+                      <div className="flex justify-between mb-1.5">
+                        <label className="text-xs font-bold text-slate-200 tracking-wider">
+                          Speed ({EFFECT_META[kbLighting.effect]?.name || kbLighting.effect})
+                        </label>
+                        <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>LVL {kbLighting.speed}</span>
+                      </div>
+                      <FilledSlider
+                        min={1}
+                        max={9}
+                        step={1}
+                        value={kbLighting.speed}
+                        onChange={(e) => updateEffectSpeed(parseInt(e.target.value, 10))}
+                      />
+                    </div>
+                    <div className="col-span-4">
+                      <div className="flex justify-between mb-1.5">
+                        <label className="text-xs font-bold text-slate-200 tracking-wider">Brightness</label>
+                        <span className="text-xs font-black" style={{ color: 'var(--accent)' }}>{kbLighting.brightness}%</span>
+                      </div>
+                      <FilledSlider min={0} max={100} step={25} value={kbLighting.brightness} onChange={(e) => pushLighting({ ...kbLighting, brightness: parseInt(e.target.value, 10) })} />
+                    </div>
+                    <div className="col-span-3 flex items-end justify-end gap-3">
+                      {SINGLE_COLOR_EFFECTS.has(kbLighting.effect) && (
+                        <div>
+                          <label className="text-xs font-bold text-slate-200 tracking-wider block mb-1.5">Color</label>
+                          <label className="relative cursor-pointer block">
+                            <div className="w-7 h-7 rounded-lg border border-white/25" style={{ backgroundColor: kbLighting.effectColor || '#00e5ff' }}>
+                              <input type="color" value={kbLighting.effectColor || '#00e5ff'} onChange={(e) => pushLighting({ ...kbLighting, effectColor: e.target.value }, false)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                            </div>
+                          </label>
+                        </div>
+                      )}
+                      {(kbLighting.effect === 'Wave' || kbLighting.effect === 'Shifting' || kbLighting.effect === 'Meteor') && (
+                        <div>
+                          <label className="text-xs font-bold text-slate-200 tracking-wider block mb-1.5">Direction</label>
+                          <div className="flex items-center gap-1.5">
+                            {['Left', 'Right'].map(dir => (
+                              <button key={dir} onClick={() => pushLighting({ ...kbLighting, direction: dir }, true)}
+                                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                                  kbLighting.direction === dir ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white' : 'bg-black/40 border-white/15 text-slate-200 hover:text-white hover:border-white/30'
+                                }`}>
+                                {dir}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {caps?.keyboard?.backlightAutoOff && (
+                <div className="pt-3 border-t border-white/10">
+                  <ToggleWidget
+                    checked={Boolean(keyboardSettings.backlightAutoOff ?? snapshot?.keyboard?.backlightAutoOff)}
+                    onChange={(val) => updateKeyboardSetting('backlightAutoOff', val)}
+                    className="px-4 py-2.5"
+                  >
+                    <span className="text-xs font-bold text-slate-200 tracking-wider">Backlight Auto-Off</span>
+                    <ToggleSwitch
+                      checked={Boolean(keyboardSettings.backlightAutoOff ?? snapshot?.keyboard?.backlightAutoOff)}
+                      onChange={(val) => updateKeyboardSetting('backlightAutoOff', val)}
+                    />
+                  </ToggleWidget>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT: Lighting Effects Panel */}
+          {hasRgbKeyboard && (
+            <div className="lg:col-span-4 bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col gap-4 h-full">
+              <div className="text-xs font-black text-white tracking-wider">Lighting Effects</div>
+
+              <div className="flex bg-black/50 p-1 rounded-xl border border-white/10">
+                {[
+                  { id: 'static', label: 'Static' },
+                  { id: 'animated', label: 'Animated' },
+                ].map(tab => (
+                  <button
+                    key={tab.id}
+                    onClick={() => {
+                      setRgbPanelTab(tab.id);
+                      if (tab.id === 'static' && kbLighting.effect !== 'Static') {
+                        setLastAnimatedEffect(kbLighting.effect);
+                        try { localStorage.setItem('nitro-last-animated-effect', kbLighting.effect); } catch {}
+                        selectLightingEffect('Static');
+                      } else if (tab.id === 'animated' && kbLighting.effect === 'Static') {
+                        selectLightingEffect(lastAnimatedEffect || 'Wave');
+                      }
+                    }}
+                    className={`flex-1 py-2 rounded-lg text-xs font-medium tracking-wider transition-all ${
+                      rgbPanelTab === tab.id ? 'text-black shadow' : 'text-slate-400 hover:text-white'
+                    }`}
+                    style={rgbPanelTab === tab.id ? { backgroundColor: 'var(--accent)' } : undefined}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 grid grid-cols-2 auto-rows-fr gap-2.5">
+                {(() => {
+                  const visibleEffects = supportedEffects.filter(e => e !== 'Static').slice(0, 12);
+                  return visibleEffects.map((eff, idx) => {
+                    const meta = EFFECT_META[eff] || { name: eff, icon: Sparkles };
+                    const IconComp = meta.icon;
+                    const active = kbLighting.effect === eff;
+                    const isOddLast = visibleEffects.length % 2 === 1 && idx === visibleEffects.length - 1;
+                    return (
+                      <button key={eff} onClick={() => { setRgbPanelTab('animated'); selectLightingEffect(eff); }}
+                        className={`h-full px-3 py-3 rounded-xl border flex items-center justify-center gap-2.5 transition-all ${isOddLast ? 'col-span-2' : ''} ${
+                          active ? 'bg-[rgba(var(--accent-rgb),0.15)] border-[var(--accent)] text-white' : 'bg-black/40 border-white/10 text-slate-200 hover:text-white hover:border-white/25'
+                        }`}>
+                        <IconComp size={18} style={{ color: active ? 'var(--accent)' : undefined }} />
+                        <span className="text-[13px] font-medium truncate">{meta.name}</span>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
             </div>
           )}
         </div>
@@ -3091,60 +3497,33 @@ const App = () => {
   );
 
   const powerBootPanelJSX = (
-    <div className="flex-1 p-6 overflow-y-auto">
-      <div className="max-w-4xl mx-auto space-y-5">
-        {/* Power & MUX Settings */}
-        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
-              <Battery size={16} style={{ color: 'var(--accent)' }} /> Power &amp; GPU Routing
+    <div className="flex-1 p-5 overflow-y-auto">
+      <div className="w-full space-y-4">
+        {/* TOP BANNER */}
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white tracking-wider flex items-center gap-2">
+              <Battery size={16} style={{ color: 'var(--accent)' }} /> Power &amp; Boot
             </h3>
-            <span className="text-[10px] font-medium text-slate-400 tracking-widest">
-              {telemetry?.onAcPower === false ? 'On Battery' : 'AC Connected'}
-              {telemetry?.battery?.percent != null ? ` · ${telemetry.battery.percent}%` : ''}
-            </span>
+            <p className="text-xs text-slate-400 mt-0.5">Manage power, display, and boot settings.</p>
           </div>
+          <span className="text-[11px] font-bold tracking-wider px-3 py-1 rounded-full bg-white/5 border border-white/10 text-emerald-400">
+            {telemetry?.onAcPower === false ? 'On Battery' : 'AC Connected'}
+            {telemetry?.battery?.percent != null ? ` · ${telemetry.battery.percent}%` : ''}
+          </span>
+        </div>
 
-          <div className="space-y-3">
-            <ToggleWidget
-              disabled={!caps?.battery?.chargeLimit}
-              checked={Boolean(powerSettings.chargeLimit ?? snapshot?.firmware?.chargeLimit)}
-              onChange={(val) => updatePowerSetting({ chargeLimit: val })}
-            >
-              <div>
-                <div className="text-xs font-bold text-white">Battery Charge Limit (80%)</div>
-                <div className="text-xs font-medium text-slate-300 mt-0.5">
-                  {caps?.battery?.chargeLimit
-                    ? `Synced with Acer Care Center / BatteryControl (${(powerSettings.chargeLimit ?? snapshot?.firmware?.chargeLimit) ? 'Active' : 'Off'})`
-                    : 'Not reported by current firmware probe'}
-                </div>
-              </div>
-              <ToggleSwitch
-                disabled={!caps?.battery?.chargeLimit}
-                checked={Boolean(powerSettings.chargeLimit ?? snapshot?.firmware?.chargeLimit)}
-                onChange={(val) => updatePowerSetting({ chargeLimit: val })}
-              />
-            </ToggleWidget>
+        {/* MAIN 2-COLUMN LAYOUT */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* LEFT: Power & GPU Routing + Display Settings */}
+          <div className="lg:col-span-7 space-y-4">
+            {/* Power & GPU Routing */}
+            <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 space-y-3">
+              <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
+                <Battery size={16} style={{ color: 'var(--accent)' }} /> Power &amp; GPU Routing
+              </h3>
 
-            <ToggleWidget
-              disabled={!caps?.usbCharging}
-              checked={Boolean((powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.on)}
-              onChange={(val) => updatePowerSetting({
-                usbCharging: {
-                  on: val,
-                  floor: (powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.floor || 30,
-                },
-              })}
-            >
-              <div>
-                <div className="text-xs font-bold text-white">Power-off USB Charging</div>
-                <div className="text-xs font-medium text-slate-300 mt-0.5">
-                  {caps?.usbCharging
-                    ? `Charge devices over USB while off (floor: ${(powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.floor || 30}%)`
-                    : 'Not reported by current firmware probe'}
-                </div>
-              </div>
-              <ToggleSwitch
+              <ToggleWidget
                 disabled={!caps?.usbCharging}
                 checked={Boolean((powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.on)}
                 onChange={(val) => updatePowerSetting({
@@ -3153,342 +3532,515 @@ const App = () => {
                     floor: (powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.floor || 30,
                   },
                 })}
-              />
-            </ToggleWidget>
-
-            <div className="bg-black/40 rounded-xl p-4 border border-white/10 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-bold text-white">GPU MUX Mode (Takes effect after reboot)</div>
-                  <div className="text-xs font-medium text-slate-300 mt-0.5">
-                    {caps?.gpuModeSwitch ? 'Switch display routing between Hybrid and Discrete GPU' : 'MUX switch not detected on this model'}
-                  </div>
-                </div>
-                <div className="flex gap-1.5">
-                  {['Hybrid', 'Discrete', ...(caps?.gpuModeAutomatic ? ['Automatic'] : [])].map(m => {
-                    const active = (gpuModeStatus.pendingRestartMode || snapshot?.firmware?.gpuMode) === m;
-                    return (
-                      <button
-                        key={m}
-                        disabled={!caps?.gpuModeSwitch || gpuModeStatus.applying}
-                        onClick={async () => {
-                          setGpuModeStatus({ applying: true, pendingRestartMode: null, error: null });
-                          try {
-                            const res = await window.nitro?.setGpuMode(m);
-                            if (res?.snapshot) setSnapshot(res.snapshot);
-                            const applied = res?.ok && (!res?.appliedMode || res.appliedMode === m);
-                            if (applied) {
-                              setGpuModeStatus({ applying: false, pendingRestartMode: m, error: null });
-                            } else {
-                              setGpuModeStatus({
-                                applying: false,
-                                pendingRestartMode: null,
-                                error: res?.error || `Failed to apply ${m} mode in firmware.`,
-                              });
-                            }
-                          } catch (err) {
-                            setGpuModeStatus({
-                              applying: false,
-                              pendingRestartMode: null,
-                              error: err?.message || `Failed to set GPU mode to ${m}.`,
-                            });
-                          }
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs border disabled:opacity-40 transition-colors ${
-                          active ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white font-semibold' : 'border-white/10 text-slate-400 font-medium hover:border-white/25 hover:text-white'
-                        }`}
-                      >
-                        {m}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {gpuModeStatus.pendingRestartMode && (
-                <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[rgba(var(--accent-rgb),0.12)] border border-[rgba(var(--accent-rgb),0.4)]">
-                  <span className="text-xs font-medium text-white">
-                    GPU mode set to <span className="font-semibold">{gpuModeStatus.pendingRestartMode}</span>. Please restart your PC for it to take effect.
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => window.electron?.invoke('restart-pc').catch(() => {})}
-                      className="px-3 py-1 rounded-md bg-[var(--accent)] text-white text-xs font-semibold hover:brightness-110 transition-all"
-                    >
-                      Restart Now
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setGpuModeStatus(s => ({ ...s, pendingRestartMode: null }))}
-                      className="px-2.5 py-1 rounded-md border border-white/15 bg-white/5 text-slate-300 hover:text-white text-xs font-medium transition-colors"
-                    >
-                      Later
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {gpuModeStatus.error && (
-                <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/35 text-xs font-medium text-red-300">
-                  {gpuModeStatus.error}
-                </div>
-              )}
-            </div>
-
-            <div className="bg-black/40 rounded-xl border border-white/10 overflow-hidden">
-              <div
-                role="button"
-                tabIndex={0}
-                aria-pressed={Boolean(refreshRateConfig.enabled)}
-                onClick={async () => {
-                  const val = !refreshRateConfig.enabled;
-                  const targetHz = refreshRateConfig.batteryRefreshHz || refreshRateConfig.supportedHz?.[0] || 60;
-                  setRefreshRateConfig(prev => ({ ...prev, enabled: val, batteryRefreshHz: targetHz }));
-                  await window.electron?.invoke('set-refresh-rate-config', { enabled: val, batteryRefreshHz: targetHz }).catch(() => {});
-                  const refreshed = await window.electron?.invoke('get-refresh-rate-config').catch(() => null);
-                  if (refreshed) setRefreshRateConfig(refreshed);
-                }}
-                className="flex items-center justify-between p-4 cursor-pointer transition-colors hover:bg-white/[0.03]"
               >
                 <div>
-                  <div className="text-xs font-bold text-white">Auto Refresh Rate on Battery</div>
+                  <div className="text-xs font-bold text-white">Power-off USB Charging</div>
                   <div className="text-xs font-medium text-slate-300 mt-0.5">
-                    Switch monitor refresh rate automatically when unplugged, and restore on AC
-                    {refreshRateConfig.currentHz ? ` (Current: ${refreshRateConfig.currentHz} Hz)` : ''}.
+                    {caps?.usbCharging
+                      ? `Charge devices over USB while off (floor: ${(powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.floor || 30}%)`
+                      : 'Not reported by current firmware probe'}
                   </div>
                 </div>
                 <ToggleSwitch
-                  checked={Boolean(refreshRateConfig.enabled)}
-                  onChange={async (val) => {
-                    const targetHz = refreshRateConfig.batteryRefreshHz || refreshRateConfig.supportedHz?.[0] || 60;
-                    setRefreshRateConfig(prev => ({ ...prev, enabled: val, batteryRefreshHz: targetHz }));
-                    await window.electron?.invoke('set-refresh-rate-config', { enabled: val, batteryRefreshHz: targetHz }).catch(() => {});
-                    const refreshed = await window.electron?.invoke('get-refresh-rate-config').catch(() => null);
-                    if (refreshed) setRefreshRateConfig(refreshed);
-                  }}
+                  disabled={!caps?.usbCharging}
+                  checked={Boolean((powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.on)}
+                  onChange={(val) => updatePowerSetting({
+                    usbCharging: {
+                      on: val,
+                      floor: (powerSettings.usbCharging ?? snapshot?.firmware?.usbCharging)?.floor || 30,
+                    },
+                  })}
                 />
-              </div>
-              {refreshRateConfig.supportedHz?.length > 0 && (
-                <div className="flex items-center justify-between px-4 pb-4 pt-2.5 border-t border-white/10 gap-3 flex-wrap">
-                  <span className="text-[10px] font-bold text-slate-300 tracking-wider">Battery Refresh Rate</span>
-                  <div className="flex gap-1.5 flex-wrap">
-                    {refreshRateConfig.supportedHz.map(hz => (
-                      <button
-                        key={hz}
-                        type="button"
-                        onClick={async () => {
-                          setRefreshRateConfig(prev => ({ ...prev, batteryRefreshHz: hz }));
-                          await window.electron?.invoke('set-refresh-rate-config', { enabled: refreshRateConfig.enabled, batteryRefreshHz: hz }).catch(() => {});
-                          const refreshed = await window.electron?.invoke('get-refresh-rate-config').catch(() => null);
-                          if (refreshed) setRefreshRateConfig(refreshed);
-                        }}
-                        className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors ${
-                          refreshRateConfig.batteryRefreshHz === hz
-                            ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white'
-                            : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {hz} Hz
-                      </button>
-                    ))}
+              </ToggleWidget>
+
+              <div className="bg-black/40 rounded-xl p-4 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-white">GPU MUX Mode</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
+                        Requires reboot
+                      </span>
+                    </div>
+                    <div className="text-xs font-medium text-slate-300 mt-0.5">
+                      {caps?.gpuModeSwitch ? 'Switch display routing between Hybrid and Discrete GPU' : 'MUX switch not detected on this model'}
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {['Hybrid', 'Discrete', ...(caps?.gpuModeAutomatic ? ['Automatic'] : [])].map(m => {
+                      const active = (gpuModeStatus.pendingRestartMode || snapshot?.firmware?.gpuMode) === m;
+                      return (
+                        <button
+                          key={m}
+                          disabled={!caps?.gpuModeSwitch || gpuModeStatus.applying}
+                          onClick={async () => {
+                            setGpuModeStatus({ applying: true, pendingRestartMode: null, error: null });
+                            try {
+                              const res = await window.nitro?.setGpuMode(m);
+                              if (res?.snapshot) setSnapshot(res.snapshot);
+                              const applied = res?.ok && (!res?.appliedMode || res.appliedMode === m);
+                              if (applied) {
+                                setGpuModeStatus({ applying: false, pendingRestartMode: m, error: null });
+                              } else {
+                                setGpuModeStatus({
+                                  applying: false,
+                                  pendingRestartMode: null,
+                                  error: res?.error || `Failed to apply ${m} mode in firmware.`,
+                                });
+                              }
+                            } catch {
+                              setGpuModeStatus({
+                                applying: false,
+                                pendingRestartMode: null,
+                                error: `Could not switch GPU mode to ${m}. Your laptop may not support this feature. (Error NH-GPU01)`,
+                              });
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs border disabled:opacity-40 transition-colors ${
+                            active ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white font-semibold' : 'border-white/10 text-slate-400 font-medium hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
-            </div>
 
-            <ToggleWidget
-              checked={cpuBoostDisabled}
-              onChange={async (val) => {
-                setCpuBoostDisabled(val);
-                const res = await window.electron?.invoke('set-cpu-boost-config', val).catch(() => null);
-                if (res && typeof res.disabled === 'boolean') setCpuBoostDisabled(res.disabled);
-              }}
-            >
-              <div>
-                <div className="text-xs font-bold text-white">Disable Processor Boost (Cooler Temps)</div>
-                <div className="text-xs font-medium text-slate-300 mt-0.5">
-                  Limits CPU to its base clock frequency for lower temperatures and quieter fans (off by default).
-                </div>
+                {gpuModeStatus.pendingRestartMode && (
+                  <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg bg-[rgba(var(--accent-rgb),0.12)] border border-[rgba(var(--accent-rgb),0.4)]">
+                    <span className="text-xs font-medium text-white">
+                      GPU mode set to <span className="font-semibold">{gpuModeStatus.pendingRestartMode}</span>. Please restart your PC for it to take effect.
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => window.electron?.invoke('restart-pc').catch(() => {})}
+                        className="px-3 py-1 rounded-md bg-[var(--accent)] text-white text-xs font-semibold hover:brightness-110 transition-all"
+                      >
+                        Restart Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGpuModeStatus(s => ({ ...s, pendingRestartMode: null }))}
+                        className="px-2.5 py-1 rounded-md border border-white/15 bg-white/5 text-slate-300 hover:text-white text-xs font-medium transition-colors"
+                      >
+                        Later
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {gpuModeStatus.error && (
+                  <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/35 text-xs font-medium text-red-300">
+                    {gpuModeStatus.error}
+                  </div>
+                )}
               </div>
-              <ToggleSwitch
+
+              <ToggleWidget
                 checked={cpuBoostDisabled}
                 onChange={async (val) => {
                   setCpuBoostDisabled(val);
                   const res = await window.electron?.invoke('set-cpu-boost-config', val).catch(() => null);
                   if (res && typeof res.disabled === 'boolean') setCpuBoostDisabled(res.disabled);
                 }}
-              />
-            </ToggleWidget>
-          </div>
-        </div>
-
-        {/* BOOT LOGO — HackBGRT */}
-        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6">
-          <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-red-500/15 border border-red-500/45 flex items-center gap-2.5 text-red-300">
-            <AlertTriangle size={15} className="shrink-0 text-red-400" />
-            <span className="text-xs font-black tracking-wide">Advanced (proceed with caution)</span>
-          </div>
-
-          <div className="flex items-center gap-3 mb-2">
-            <Monitor size={16} style={{ color: 'var(--accent)' }} />
-            <h3 className="text-sm font-black text-white tracking-wide">Boot logo</h3>
-            <span className={`ml-auto text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wide border ${
-              hackbgrtInfo?.installed
-                ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
-                : 'bg-black/40 border-white/15 text-slate-200'
-            }`}>
-              {hackbgrtInfo?.installed
-                ? (hackbgrtInfo.bgrtEntry ? 'HackBGRT installed · BGRT entry active' : 'HackBGRT found in EFI')
-                : 'Requires HackBGRT'}
-            </span>
-          </div>
-          <p className="text-xs text-slate-200 mb-5">
-            Replace the UEFI boot screen splash image. Reads active boot logo from EFI partition when HackBGRT is installed.
-          </p>
-
-          <div className="flex gap-6 items-start">
-            <div className="flex flex-col items-center gap-2 shrink-0">
-              <div
-                onClick={() => bootInputRef.current?.click()}
-                className="w-52 h-40 rounded-xl border-2 border-dashed border-white/25 hover:border-[var(--accent)] hover:bg-black/40 transition-all cursor-pointer flex flex-col items-center justify-center relative overflow-hidden"
               >
-                {(bootPreview || hackbgrtInfo?.splashDataUrl) ? (
-                  <>
-                    <img src={bootPreview || hackbgrtInfo.splashDataUrl} alt="Preview" className="w-full h-full object-contain" />
-                    {!bootPreview && hackbgrtInfo?.splashDataUrl && (
-                      <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-black tracking-wide bg-black/85 px-2 py-0.5 rounded text-emerald-300 border border-emerald-500/40 whitespace-nowrap">
-                        Active EFI logo
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <Upload size={26} className="text-slate-300 mb-2" />
-                    <span className="text-xs font-bold text-slate-200 text-center px-3">Select image</span>
-                    <span className="text-[10px] text-slate-300 mt-1">PNG / JPG / BMP</span>
-                  </>
-                )}
-                <input ref={bootInputRef} type="file" accept="image/png,image/jpeg,image/bmp" className="hidden" onChange={handleBootFileChange} />
-              </div>
-              <span className="text-[11px] font-semibold text-slate-200">Click on above to upload image</span>
+                <div>
+                  <div className="text-xs font-bold text-white">Disable Processor Boost (Cooler Temps)</div>
+                  <div className="text-xs font-medium text-slate-300 mt-0.5">
+                    Limits CPU to its base clock frequency for lower temperatures and quieter fans (off by default).
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={cpuBoostDisabled}
+                  onChange={async (val) => {
+                    setCpuBoostDisabled(val);
+                    const res = await window.electron?.invoke('set-cpu-boost-config', val).catch(() => null);
+                    if (res && typeof res.disabled === 'boolean') setCpuBoostDisabled(res.disabled);
+                  }}
+                />
+              </ToggleWidget>
             </div>
 
-            <div className="flex flex-col gap-3 flex-1 justify-center pt-1">
-              {bootFile ? (
-                <div className="text-xs text-slate-200 flex items-center gap-2">
-                  <span className="font-black text-white">{bootFile.name}</span>
-                  <span className="text-slate-300">({Math.round(bootFile.size / 1024)} KB)</span>
-                  <button
-                    onClick={() => {
-                      setBootFile(null);
-                      setBootPreview(null);
-                      setBootStatus('idle');
-                      setBootMsg('');
-                      setBootInstructionsRead(false);
-                    }}
-                    className="ml-auto text-slate-300 hover:text-red-400 transition-all"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ) : (
-                <div className="text-xs text-slate-300">No image uploaded yet</div>
-              )}
+            {/* Display Settings */}
+            <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 space-y-3">
+              <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
+                <Monitor size={16} style={{ color: 'var(--accent)' }} /> Display Settings
+              </h3>
 
-              {bootStatus === 'success' && (
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                  <CheckCircle size={15} /> {bootMsg}
-                </div>
-              )}
-              {bootStatus === 'error' && (
-                <div className="text-xs font-bold text-red-400 leading-snug">{bootMsg}</div>
-              )}
-
-              <div className="flex items-center gap-2.5 flex-wrap">
-                {bootFile && (
-                  <>
-                    <button
-                      onClick={() => setIsBootInstructionsOpen(true)}
-                      className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs font-semibold text-white hover:border-[var(--accent)] transition-all"
-                    >
-                      {bootInstructionsRead ? 'Instructions read' : 'Read Secure Boot instructions'}
-                    </button>
-                    <button
-                      onClick={handleBootApply}
-                      disabled={!bootInstructionsRead || bootStatus === 'applying'}
-                      className="px-6 py-2.5 rounded-xl text-black text-xs font-semibold tracking-wide hover:brightness-110 transition-all disabled:opacity-40 disabled:pointer-events-none"
-                      style={{ backgroundColor: 'var(--accent)', boxShadow: '0 0 20px rgba(var(--accent-rgb), 0.3)' }}
-                    >
-                      {bootStatus === 'applying' ? 'Applying… (check UAC prompt)' : 'Apply boot logo'}
-                    </button>
-                  </>
-                )}
-                <button
-                  onClick={checkHackbgrtUpdate}
-                  disabled={hackbgrtUpdate.checking}
-                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/20 text-xs font-semibold text-slate-200 hover:border-[var(--accent)] transition-all disabled:opacity-50"
+              <div className="bg-black/40 rounded-xl border border-white/10 overflow-hidden">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={Boolean(refreshRateConfig.enabled)}
+                  onClick={async () => {
+                    const val = !refreshRateConfig.enabled;
+                    const targetHz = refreshRateConfig.batteryRefreshHz || refreshRateConfig.supportedHz?.[0] || 60;
+                    setRefreshRateConfig(prev => ({ ...prev, enabled: val, batteryRefreshHz: targetHz }));
+                    await window.electron?.invoke('set-refresh-rate-config', { enabled: val, batteryRefreshHz: targetHz }).catch(() => {});
+                    const refreshed = await window.electron?.invoke('get-refresh-rate-config').catch(() => null);
+                    if (refreshed) setRefreshRateConfig(refreshed);
+                  }}
+                  className="flex items-center justify-between p-4 cursor-pointer transition-colors hover:bg-white/[0.03]"
                 >
-                  {hackbgrtUpdate.checking ? 'Checking…' : 'Check for update'}
-                </button>
+                  <div>
+                    <div className="text-xs font-bold text-white">Auto Refresh Rate on Battery</div>
+                    <div className="text-xs font-medium text-slate-300 mt-0.5">
+                      Switch monitor refresh rate automatically when unplugged, and restore on AC
+                      {refreshRateConfig.currentHz ? ` (Current: ${refreshRateConfig.currentHz} Hz)` : ''}.
+                    </div>
+                  </div>
+                  <ToggleSwitch
+                    checked={Boolean(refreshRateConfig.enabled)}
+                    onChange={async (val) => {
+                      const targetHz = refreshRateConfig.batteryRefreshHz || refreshRateConfig.supportedHz?.[0] || 60;
+                      setRefreshRateConfig(prev => ({ ...prev, enabled: val, batteryRefreshHz: targetHz }));
+                      await window.electron?.invoke('set-refresh-rate-config', { enabled: val, batteryRefreshHz: targetHz }).catch(() => {});
+                      const refreshed = await window.electron?.invoke('get-refresh-rate-config').catch(() => null);
+                      if (refreshed) setRefreshRateConfig(refreshed);
+                    }}
+                  />
+                </div>
+                {refreshRateConfig.supportedHz?.length > 0 && (
+                  <div className="flex items-center justify-between px-4 pb-4 pt-2.5 border-t border-white/10 gap-3 flex-wrap">
+                    <span className="text-xs font-bold text-slate-200 tracking-wider">Battery Refresh Rate</span>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {refreshRateConfig.supportedHz.map(hz => (
+                        <button
+                          key={hz}
+                          type="button"
+                          onClick={async () => {
+                            setRefreshRateConfig(prev => ({ ...prev, batteryRefreshHz: hz }));
+                            await window.electron?.invoke('set-refresh-rate-config', { enabled: refreshRateConfig.enabled, batteryRefreshHz: hz }).catch(() => {});
+                            const refreshed = await window.electron?.invoke('get-refresh-rate-config').catch(() => null);
+                            if (refreshed) setRefreshRateConfig(refreshed);
+                          }}
+                          className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                            refreshRateConfig.batteryRefreshHz === hz
+                              ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white'
+                              : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {hz} Hz
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {hackbgrtUpdate.ok === true && (
-                <div className="text-xs font-semibold flex items-center gap-2">
-                  {hackbgrtUpdate.updateAvailable ? (
-                    <>
-                      <span className="text-amber-300">
-                        Update available: v{hackbgrtUpdate.latestVersion} (bundled v{hackbgrtUpdate.currentVersion})
-                      </span>
+              {/* Bluelight Shield */}
+              <div className="bg-black/40 rounded-xl border border-white/10 overflow-hidden">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={Boolean(bluelightConfig.enabled)}
+                  onClick={async () => {
+                    const val = !bluelightConfig.enabled;
+                    setBluelightConfig(prev => ({ ...prev, enabled: val }));
+                    await window.electron?.invoke('set-bluelight-config', { enabled: val, level: bluelightConfig.level }).catch(() => {});
+                  }}
+                  className="flex items-center justify-between p-4 cursor-pointer transition-colors hover:bg-white/[0.03]"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-white">Bluelight Shield</div>
+                    <div className="text-xs font-medium text-slate-300 mt-0.5">
+                      Reduce blue light emission across all connected displays ({bluelightConfig.enabled ? `${bluelightConfig.level}%` : 'Off'}).
+                    </div>
+                  </div>
+                  <ToggleSwitch
+                    checked={Boolean(bluelightConfig.enabled)}
+                    onChange={async (val) => {
+                      setBluelightConfig(prev => ({ ...prev, enabled: val }));
+                      await window.electron?.invoke('set-bluelight-config', { enabled: val, level: bluelightConfig.level }).catch(() => {});
+                    }}
+                  />
+                </div>
+
+                <div className={`px-4 pb-4 pt-2.5 border-t border-white/10 space-y-3 transition-opacity ${bluelightConfig.enabled ? 'opacity-100' : 'opacity-40'}`}>
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <span className="text-xs font-bold text-slate-200 tracking-wider">Reduction Level</span>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {[
+                        { label: 'Low', level: 20 },
+                        { label: 'Medium', level: 35 },
+                        { label: 'High', level: 50 },
+                        { label: 'Long Hour', level: 65 },
+                      ].map(preset => {
+                        const active = bluelightConfig.enabled && bluelightConfig.level === preset.level;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={async () => {
+                              setBluelightConfig({ enabled: true, level: preset.level });
+                              await window.electron?.invoke('set-bluelight-config', { enabled: true, level: preset.level }).catch(() => {});
+                            }}
+                            className={`px-3 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                              active
+                                ? 'bg-[rgba(var(--accent-rgb),0.2)] border-[var(--accent)] text-white'
+                                : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1">
+                      <FilledSlider
+                        min={10}
+                        max={80}
+                        step={5}
+                        value={bluelightConfig.level}
+                        onChange={async (e) => {
+                          const val = Number(e.target.value);
+                          setBluelightConfig({ enabled: true, level: val });
+                          await window.electron?.invoke('set-bluelight-config', { enabled: true, level: val }).catch(() => {});
+                        }}
+                      />
+                    </div>
+                    <span className="text-xs font-bold text-white tabular-nums w-10 text-right">{bluelightConfig.level}%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT: Boot Customization (HackBGRT) */}
+          <div className="lg:col-span-5 bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col gap-4 h-full">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
+                <Monitor size={16} style={{ color: 'var(--accent)' }} /> Boot Customization
+              </h3>
+              <ToggleSwitch
+                checked={bootCustomEnabled}
+                onChange={(val) => {
+                  setBootCustomEnabled(val);
+                  try { localStorage.setItem('nitro-boot-custom-enabled', String(val)); } catch {}
+                  if (val) refreshHackbgrtStatus();
+                }}
+              />
+            </div>
+
+            <div className="px-3.5 py-2.5 rounded-xl bg-red-500/15 border border-red-500/45 flex items-center gap-2.5 text-red-300">
+              <AlertTriangle size={15} className="shrink-0 text-red-400" />
+              <span className="text-xs font-black tracking-wide">Advanced (proceed with caution)</span>
+            </div>
+
+            {!bootCustomEnabled ? (
+              <div className="flex-1 flex flex-col justify-center items-center text-center p-6 rounded-xl bg-black/30 border border-white/10 space-y-2">
+                <Monitor size={28} className="text-slate-500" />
+                <div className="text-xs font-bold text-slate-300">Boot Customization is Off</div>
+                <p className="text-[11px] text-slate-400 max-w-xs leading-relaxed">
+                  Enable the toggle above to customize your UEFI boot splash logo via HackBGRT.
+                </p>
+              </div>
+            ) : (
+              <>
+
+                {(hackbgrtInfo?.bitlockerEnabled || bootBitlockerBlocked) && (
+                  <div className="px-3.5 py-3 rounded-xl bg-amber-500/15 border border-amber-500/45 text-amber-200 space-y-1.5 text-xs">
+                    <div className="flex items-center gap-2 font-black text-amber-300">
+                      <AlertTriangle size={15} className="shrink-0" />
+                      <span>BitLocker Detected — Action Blocked</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-amber-100/90">
+                      HackBGRT is not compatible with BitLocker. Please disable BitLocker before installing or applying a boot logo.{' '}
                       <button
-                        onClick={() => window.electron?.send('open-external', hackbgrtUpdate.releaseUrl)}
-                        className="underline font-medium"
-                        style={{ color: 'var(--accent)' }}
+                        type="button"
+                        onClick={() => window.electron?.send('open-external', BITLOCKER_LEARN_URL)}
+                        className="underline font-bold text-white hover:text-amber-300"
                       >
-                        Download
+                        Click here to learn
                       </button>
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black text-white tracking-wide">Boot logo</span>
+                  <span className={`ml-auto text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wide border ${
+                    hackbgrtInfo?.installed
+                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+                      : 'bg-black/40 border-white/15 text-slate-200'
+                  }`}>
+                    {hackbgrtInfo?.installed
+                      ? (hackbgrtInfo.bgrtEntry ? 'HackBGRT installed · BGRT entry active' : 'HackBGRT found in EFI')
+                      : 'Auto-installs silently on apply'}
+                  </span>
+                </div>
+
+                <div
+                  onClick={() => bootInputRef.current?.click()}
+                  className="w-full flex-1 min-h-[200px] rounded-xl border-2 border-dashed border-white/25 hover:border-[var(--accent)] hover:bg-black/40 transition-all cursor-pointer flex flex-col items-center justify-center relative overflow-hidden p-3"
+                >
+                  {(bootPreview || hackbgrtInfo?.splashDataUrl) ? (
+                    <>
+                      <img src={bootPreview || hackbgrtInfo.splashDataUrl} alt="Preview" className="w-full h-full object-contain" />
+                      {!bootPreview && hackbgrtInfo?.splashDataUrl && (
+                        <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 text-[9px] font-black tracking-wide bg-black/85 px-2 py-0.5 rounded text-emerald-300 border border-emerald-500/40 whitespace-nowrap">
+                          Active EFI logo
+                        </span>
+                      )}
                     </>
                   ) : (
-                    <span className="text-emerald-300">
-                      HackBGRT is up to date (v{hackbgrtUpdate.currentVersion})
-                    </span>
+                    <>
+                      <Upload size={26} className="text-slate-300 mb-2" />
+                      <span className="text-xs font-bold text-slate-200 text-center px-3">Select image</span>
+                      <span className="text-[11px] text-slate-400 mt-1">
+                        {bootFile ? `${bootFile.name} (${Math.round(bootFile.size / 1024)} KB)` : 'No image uploaded yet'}
+                      </span>
+                    </>
                   )}
+                  <input ref={bootInputRef} type="file" accept="image/png,image/jpeg,image/bmp" className="hidden" onChange={handleBootFileChange} />
                 </div>
-              )}
-              {hackbgrtUpdate.ok === false && hackbgrtUpdate.error && (
-                <div className="text-xs text-slate-300">Update check skipped: {hackbgrtUpdate.error}</div>
-              )}
 
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Image is converted to 24-bit BMP and written to <span className="text-white font-semibold">\EFI\HackBGRT\splash.bmp</span> on the EFI partition.
-              </p>
-
-              {hackbgrtMissing && (
-                <div className="mt-4 p-4 rounded-xl border border-[rgba(var(--accent-rgb),0.3)] bg-[rgba(var(--accent-rgb),0.06)]">
-                  <div className="flex items-center gap-3 mb-2">
-                    <AlertTriangle size={14} style={{ color: 'var(--accent)' }} />
-                    <span className="text-[11px] font-black tracking-widest" style={{ color: 'var(--accent)' }}>HackBGRT Not Installed</span>
+                <div className="text-[11px] text-slate-300 bg-black/30 border border-white/10 rounded-lg px-3 py-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Recommended size: <strong className="text-white">500 × 500 px max</strong></span>
+                    <span className="text-slate-400">PNG / JPG / BMP</span>
                   </div>
-                  <p className="text-xs font-medium text-slate-300 mb-3">HackBGRT was not found on your EFI partition. Click below to install it — a UAC prompt will appear to complete setup.</p>
-                  {hackbgrtInstallStatus === 'done' && (
-                    <div className="flex items-center gap-2 text-[11px] font-bold text-emerald-400 mb-2">
-                      <CheckCircle size={14} /> {hackbgrtInstallMsg}
+                  <div className="text-slate-400">Keep the background color black for better blending.</div>
+                </div>
+
+                {bootFile && (
+                  <div className="text-xs text-slate-200 flex items-center gap-2">
+                    <span className="font-black text-white truncate">{bootFile.name}</span>
+                    <span className="text-slate-300 shrink-0">({Math.round(bootFile.size / 1024)} KB)</span>
+                    <button
+                      onClick={() => {
+                        setBootFile(null);
+                        setBootPreview(null);
+                        setBootStatus('idle');
+                        setBootMsg('');
+                        setBootInstructionsRead(false);
+                      }}
+                      className="ml-auto text-slate-300 hover:text-red-400 transition-all"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
+                {bootStatus === 'success' && (
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                    <CheckCircle size={15} /> {bootMsg}
+                  </div>
+                )}
+                {bootStatus === 'error' && (
+                  <div className="text-xs font-bold text-red-400 leading-snug">{bootMsg}</div>
+                )}
+                {hackbgrtUninstallStatus === 'done' && (
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                    <CheckCircle size={15} /> {hackbgrtUninstallMsg}
+                  </div>
+                )}
+                {hackbgrtUninstallStatus === 'error' && (
+                  <div className="text-xs font-bold text-red-400 leading-snug">{hackbgrtUninstallMsg}</div>
+                )}
+
+                <div className="flex flex-col gap-2">
+                  {bootFile && (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        onClick={() => setIsBootInstructionsOpen(true)}
+                        className="flex-1 px-3 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs font-semibold text-white hover:border-[var(--accent)] transition-all"
+                      >
+                        {bootInstructionsRead ? 'Instructions read' : 'Read Secure Boot instructions'}
+                      </button>
+                      <button
+                        onClick={handleBootApply}
+                        disabled={!bootInstructionsRead || bootStatus === 'applying' || Boolean(hackbgrtInfo?.bitlockerEnabled)}
+                        className="flex-1 px-4 py-2.5 rounded-xl text-black text-xs font-semibold tracking-wide hover:brightness-110 transition-all disabled:opacity-40 disabled:pointer-events-none"
+                        style={{ backgroundColor: 'var(--accent)', boxShadow: '0 0 20px rgba(var(--accent-rgb), 0.3)' }}
+                      >
+                        {bootStatus === 'applying' ? 'Applying…' : 'Apply boot logo'}
+                      </button>
                     </div>
                   )}
-                  {hackbgrtInstallStatus === 'error' && (
-                    <div className="text-[11px] font-bold text-red-400 mb-2">{hackbgrtInstallMsg}</div>
-                  )}
-                  <button
-                    onClick={handleHackbgrtInstall}
-                    disabled={hackbgrtInstallStatus === 'installing'}
-                    className="px-6 py-2.5 rounded-xl bg-black/50 border border-[var(--accent)] text-xs font-semibold tracking-widest hover:bg-white/10 transition-all disabled:opacity-40 disabled:pointer-events-none"
-                    style={{ color: 'var(--accent)' }}
-                  >
-                    {hackbgrtInstallStatus === 'installing' ? '⏳ Running HackBGRT Setup… (check UAC)' : '⬇ Install HackBGRT'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={checkHackbgrtUpdate}
+                      disabled={hackbgrtUpdate.checking}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-white/5 border border-white/20 text-xs font-semibold text-slate-200 hover:border-[var(--accent)] transition-all disabled:opacity-50"
+                    >
+                      {hackbgrtUpdate.checking ? 'Checking…' : 'Check for update'}
+                    </button>
+                    {hackbgrtInfo?.installed && (
+                      <button
+                        type="button"
+                        onClick={handleHackbgrtUninstall}
+                        disabled={hackbgrtUninstallStatus === 'uninstalling'}
+                        className="px-4 py-2.5 rounded-xl bg-red-500/15 border border-red-500/40 text-xs font-semibold text-red-300 hover:bg-red-500/25 transition-all disabled:opacity-50"
+                      >
+                        {hackbgrtUninstallStatus === 'uninstalling' ? 'Uninstalling…' : 'Uninstall HackBGRT'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
+
+                {hackbgrtUpdate.ok === true && (
+                  <div className="text-xs font-semibold flex items-center gap-2">
+                    {hackbgrtUpdate.updateAvailable ? (
+                      <>
+                        <span className="text-amber-300">
+                          Update available: v{hackbgrtUpdate.latestVersion} (bundled v{hackbgrtUpdate.currentVersion})
+                        </span>
+                        <button
+                          onClick={() => window.electron?.send('open-external', hackbgrtUpdate.releaseUrl)}
+                          className="underline font-medium"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          Download
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-emerald-300">
+                        HackBGRT is up to date (v{hackbgrtUpdate.currentVersion})
+                      </span>
+                    )}
+                  </div>
+                )}
+                {hackbgrtUpdate.ok === false && hackbgrtUpdate.error && (
+                  <div className="text-xs text-slate-300">Update check skipped: {hackbgrtUpdate.error}</div>
+                )}
+
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Image is converted to 24-bit BMP and written to <span className="text-white font-semibold">\EFI\HackBGRT\splash.bmp</span>.
+                </p>
+
+                {hackbgrtMissing && (
+                  <div className="mt-auto p-4 rounded-xl border border-[rgba(var(--accent-rgb),0.3)] bg-[rgba(var(--accent-rgb),0.06)]">
+                    <div className="flex items-center gap-3 mb-2">
+                      <AlertTriangle size={14} style={{ color: 'var(--accent)' }} />
+                      <span className="text-[11px] font-black tracking-widest" style={{ color: 'var(--accent)' }}>HackBGRT Not Installed</span>
+                    </div>
+                    <p className="text-xs font-medium text-slate-300 mb-3">HackBGRT was not found on your EFI partition. Click below to install it silently.</p>
+                    {hackbgrtInstallStatus === 'done' && (
+                      <div className="flex items-center gap-2 text-[11px] font-bold text-emerald-400 mb-2">
+                        <CheckCircle size={14} /> {hackbgrtInstallMsg}
+                      </div>
+                    )}
+                    {hackbgrtInstallStatus === 'error' && (
+                      <div className="text-[11px] font-bold text-red-400 mb-2">{hackbgrtInstallMsg}</div>
+                    )}
+                    <button
+                      onClick={handleHackbgrtInstall}
+                      disabled={hackbgrtInstallStatus === 'installing' || Boolean(hackbgrtInfo?.bitlockerEnabled)}
+                      className="px-6 py-2.5 rounded-xl bg-black/50 border border-[var(--accent)] text-xs font-semibold tracking-widest hover:bg-white/10 transition-all disabled:opacity-40 disabled:pointer-events-none"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {hackbgrtInstallStatus === 'installing' ? 'Installing HackBGRT…' : 'Install HackBGRT'}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -3496,98 +4048,868 @@ const App = () => {
   );
 
   const monitoringPanelJSX = (
-    <div className="flex-1 p-6 overflow-y-auto">
-      <div className="max-w-4xl mx-auto space-y-5">
-        <div className="flex justify-between items-center">
-          <div className="text-[11px] font-bold text-slate-400 tracking-widest">
-            {telemetry?.onAcPower === false ? 'Running on Battery' : 'AC Power Connected'}
-            {telemetry?.battery?.percent != null ? ` · Battery ${telemetry.battery.percent}%` : ''}
+    <div className="flex-1 p-5 overflow-y-auto">
+      <div className="w-full space-y-4">
+        {/* TOP BANNER */}
+        <div className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white tracking-wider flex items-center gap-2">
+              <Activity size={16} style={{ color: 'var(--accent)' }} /> System Monitoring
+            </h3>
+            <p className="text-xs text-slate-300 mt-0.5">Real-time hardware performance and temperatures.</p>
           </div>
-          <button
-            onClick={async () => {
-              const res = await window.nitro?.getDiagnostics();
-              if (res?.diagnostics) {
-                await navigator.clipboard.writeText(res.diagnostics);
-                setDiagnosticsCopied(true);
-                setTimeout(() => setDiagnosticsCopied(false), 2500);
-              }
-            }}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[rgba(var(--surface-rgb),0.8)] border border-white/10 hover:border-[var(--accent)] text-xs font-semibold tracking-wider transition-all"
-            style={{ color: 'var(--accent)' }}
-          >
-            <Copy size={12} /> {diagnosticsCopied ? 'Copied Diagnostics!' : 'Copy Diagnostics'}
-          </button>
-        </div>
-        <div className="grid grid-cols-3 gap-5">
-          <div className="col-span-2 bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-6">
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
-                <Activity size={16} style={{ color: 'var(--accent)' }} /> Live Telemetry Curve
-              </h3>
-              <span className="text-[9px] font-bold tracking-widest px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-slate-400">
-                Real-Time Load
-              </span>
-            </div>
-            <div className="space-y-6">
-              <div>
-                <div className="flex justify-between items-baseline mb-2">
-                  <span className="text-[11px] font-bold text-slate-400 tracking-widest">CPU Utilization</span>
-                  <div className="flex items-baseline gap-3">
-                    <span className="text-[10px] font-bold text-slate-500">
-                      Peak {Math.max(...usageHistory.cpu, 0)}%
-                    </span>
-                    <span className="text-lg font-black text-white tabular-nums" style={{ color: 'var(--accent)' }}>{cpuLoad}%</span>
-                  </div>
-                </div>
-                <MiniGraph data={usageHistory.cpu} color={effectiveAccent} height={108} showGrid showAxes />
-              </div>
-              <div>
-                <div className="flex justify-between items-baseline mb-2">
-                  <span className="text-[11px] font-bold text-slate-400 tracking-widest">GPU Utilization</span>
-                  <div className="flex items-baseline gap-3">
-                    <span className="text-[10px] font-bold text-slate-500">
-                      Peak {Math.max(...usageHistory.gpu, 0)}%
-                    </span>
-                    <span className="text-lg font-black text-sky-400 tabular-nums">{gpuLoad}%</span>
-                  </div>
-                </div>
-                <MiniGraph data={usageHistory.gpu} color={effectiveAccent} height={108} showGrid showAxes />
-              </div>
-            </div>
-          </div>
-          <div className="space-y-3">
-            {[
-              { label: 'GPU Load', value: gpuLoad, unit: '%' },
-              { label: 'GPU Temp', value: telemetry?.gpuAsleep ? '—' : gpuTemp, unit: '°C' },
-              { label: 'CPU Load', value: cpuLoad, unit: '%' },
-              { label: 'CPU Temp', value: cpuTemp, unit: '°C' },
-              { label: 'System', value: sysTemp, unit: '°C' },
-              { label: 'RAM', value: telemetry?.ramUsage || 0, unit: '%' },
-            ].map((item, i) => (
-              <div key={i} className="bg-[rgba(var(--surface-rgb),0.8)] rounded-xl border border-white/10 p-3.5 flex items-center justify-between">
-                <span className="text-[10px] font-bold text-slate-400 tracking-widest">{item.label}</span>
-                <div className="text-right tabular-nums">
-                  <span className="text-lg font-black text-white">{item.value}</span>
-                  <span className="text-[10px] font-bold ml-1" style={{ color: 'var(--accent)' }}>{item.unit}</span>
-                </div>
-              </div>
-            ))}
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xs font-bold tracking-wider px-3 py-1 rounded-full bg-white/5 border border-white/10 text-emerald-400">
+              {telemetry?.onAcPower === false ? 'On Battery' : 'AC Connected'}
+              {telemetry?.battery?.percent != null ? ` · ${telemetry.battery.percent}%` : ''}
+            </span>
+            <button
+              onClick={async () => {
+                const res = await window.nitro?.getDiagnostics();
+                if (res?.diagnostics) {
+                  await navigator.clipboard.writeText(res.diagnostics);
+                  setDiagnosticsCopied(true);
+                  setTimeout(() => setDiagnosticsCopied(false), 2500);
+                }
+              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 border border-white/15 hover:border-[var(--accent)] text-xs font-semibold tracking-wider transition-all"
+              style={{ color: 'var(--accent)' }}
+            >
+              <Copy size={13} /> {diagnosticsCopied ? 'Copied Diagnostics!' : 'Copy Diagnostics'}
+            </button>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-4">
+
+        {/* MIDDLE ROW: 4 Gauge Cards (CPU, GPU, System, RAM) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { value: telemetry?.gpuAsleep ? 0 : gpuTemp, max: gpuLimit, label: 'GPU', sub: `Limit ${gpuLimit}°C` },
-            { value: cpuTemp, max: cpuLimit, label: 'CPU', sub: `Limit ${cpuLimit}°C` },
-            { value: sysTemp, max: 100, label: 'System', sub: null },
-          ].map((g, i) => (
-            <div key={i} className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 flex flex-col items-center">
-              <CircularGauge value={g.value} max={g.max} size={130} strokeWidth={10} label={g.label} unit="°C" sublabel={g.sub} />
+            {
+              title: 'CPU',
+              value: cpuTemp,
+              max: cpuLimit,
+              unit: '°C',
+              primarySub: `${cpuLoad}% utilization`,
+              secondarySub: `Limit ${cpuLimit}°C`,
+            },
+            {
+              title: 'GPU',
+              value: telemetry?.gpuAsleep ? 0 : gpuTemp,
+              max: gpuLimit,
+              unit: '°C',
+              primarySub: telemetry?.gpuAsleep ? 'Asleep' : `${gpuLoad}% utilization`,
+              secondarySub: `Limit ${gpuLimit}°C`,
+            },
+            {
+              title: 'System',
+              value: sysTemp,
+              max: 100,
+              unit: '°C',
+              primarySub: 'System temperature',
+              secondarySub: 'Limit 100°C',
+            },
+            {
+              title: 'RAM',
+              value: telemetry?.ramUsage || 0,
+              max: 100,
+              unit: '%',
+              primarySub: `${telemetry?.ramUsage || 0}% utilization`,
+              secondarySub: systemSpecs?.totalRamGb
+                ? `${((systemSpecs.totalRamGb * ((telemetry?.ramUsage || 0) / 100))).toFixed(1)} / ${systemSpecs.totalRamGb} GB used`
+                : 'Memory utilization',
+            },
+          ].map((g) => (
+            <div key={g.title} className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-4 flex flex-col items-center gap-1">
+              <div className="w-full flex items-center gap-2 text-xs font-black text-slate-200 tracking-wider">
+                <TempSvgIcon kind={g.title} size={22} style={{ color: 'var(--accent)' }} />
+                <span>{g.title}</span>
+              </div>
+              <CircularGauge value={g.value} max={g.max} size={162} strokeWidth={11} label="" unit={g.unit} showTicks={false} />
+              <div className="text-center space-y-0.5 -mt-1">
+                <div className="text-xs font-bold text-white">{g.primarySub}</div>
+                <div className="text-xs text-slate-300">{g.secondarySub}</div>
+              </div>
             </div>
           ))}
+        </div>
+
+        {/* BOTTOM ROW: Two Separate Utilization Graph Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {(() => {
+            const sampleCount = telemetryWindow === '30s' ? 15 : telemetryWindow === '5m' ? 150 : 30;
+            const xAxisLabels = telemetryWindow === '30s'
+              ? ['30s ago', '22s', '15s', '8s', 'Now']
+              : telemetryWindow === '5m'
+              ? ['5m ago', '4m', '2m', '1m', 'Now']
+              : ['60s ago', '45s', '30s', '15s', 'Now'];
+            return [
+              { title: 'CPU Utilization', current: cpuLoad, data: usageHistory.cpu.slice(-sampleCount) },
+              { title: 'GPU Utilization', current: gpuLoad, data: usageHistory.gpu.slice(-sampleCount) },
+            ].map((chart) => (
+              <div key={chart.title} className="bg-[rgba(var(--surface-rgb),0.8)] rounded-2xl border border-white/10 p-5 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-xs font-black text-white tracking-wider">{chart.title}</h3>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Live
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-4 text-xs font-bold">
+                    <span className="text-slate-300">
+                      Current: <span className="tabular-nums" style={{ color: 'var(--accent)' }}>{chart.current}%</span>
+                    </span>
+                    <span className="text-slate-300">
+                      Peak: <span className="text-white tabular-nums">{Math.max(...chart.data, 0)}%</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 bg-black/40 p-0.5 rounded-lg border border-white/10">
+                    {['30s', '60s', '5m'].map(win => (
+                      <button
+                        key={win}
+                        type="button"
+                        onClick={() => setTelemetryWindow(win)}
+                        className={`px-2 py-0.5 rounded text-xs font-semibold transition-colors ${
+                          telemetryWindow === win
+                            ? 'bg-[rgba(var(--accent-rgb),0.2)] border border-[var(--accent)] text-white'
+                            : 'text-slate-300 hover:text-white border border-transparent'
+                        }`}
+                      >
+                        {win}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <MiniGraph data={chart.data} color={effectiveAccent} height={140} showGrid showAxes timeLabels={xAxisLabels} />
+              </div>
+            ));
+          })()}
         </div>
       </div>
     </div>
   );
+
+  const copyToClipboard = async (field, value) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(String(value));
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(prev => (prev === field ? null : prev)), 1800);
+    } catch {}
+  };
+
+  const checkBatteryHealth = async () => {
+    setHealthChecking(prev => ({ ...prev, battery: true }));
+    try {
+      const res = window.nitro?.readBatteryHealth
+        ? await window.nitro.readBatteryHealth()
+        : {
+            health: {
+              designCapacity: 57488,
+              fullChargeCapacity: 52890,
+              percent: 92,
+              cycleCount: 118,
+              temperatureC: 34,
+              manufacturer: 'SMP',
+              name: 'AP18E7M',
+            },
+          };
+      const h = res?.health || res;
+      if (h && (h.designCapacity > 0 || h.fullChargeCapacity > 0 || typeof h.percent === 'number')) {
+        const wearPct = typeof h.percent === 'number'
+          ? h.percent
+          : (h.designCapacity > 0 ? Math.round((h.fullChargeCapacity / h.designCapacity) * 100) : 100);
+        const status = wearPct >= 75 ? 'Good' : wearPct >= 50 ? 'Fair' : 'Replace';
+        setHealthBattery({
+          ...h,
+          healthPercent: wearPct,
+          status,
+        });
+      }
+      setHealthTimestamps(prev => ({ ...prev, battery: new Date() }));
+    } catch {}
+    setHealthChecking(prev => ({ ...prev, battery: false }));
+  };
+
+  const checkStorageAndRam = async (target = 'all', diskId = null) => {
+    setHealthChecking(prev => ({
+      ...prev,
+      diskId: target === 'disk' ? diskId : prev.diskId,
+      ram: target === 'ram' || target === 'all' ? true : prev.ram,
+    }));
+    try {
+      const res = window.electron?.invoke
+        ? await window.electron.invoke('health:get-storage-ram')
+        : {
+            disks: [
+              {
+                id: '0',
+                name: 'FORESEE XP2100F512G',
+                mediaType: 'SSD',
+                busType: 'NVMe',
+                healthStatus: 'Healthy',
+                isSystem: true,
+                temperatureC: 41,
+                sizeBytes: 512110190592,
+                volumes: [
+                  { letter: 'C:', label: 'Windows', freeBytes: 395136991232, totalBytes: 489626271744 },
+                  { letter: 'D:', label: 'Recovery', freeBytes: 18468359372, totalBytes: 20937965568 },
+                ],
+              },
+              {
+                id: '1',
+                name: 'KXG60ZNV1T02 NVMe KIOXIA 1024GB',
+                mediaType: 'SSD',
+                busType: 'NVMe',
+                healthStatus: 'Healthy',
+                isSystem: false,
+                temperatureC: 44,
+                sizeBytes: 1024209543168,
+                volumes: [
+                  { letter: 'E:', label: 'Games', freeBytes: 434865438720, totalBytes: 1024349585408 },
+                ],
+              },
+            ],
+            ram: {
+              totalBytes: 17179869184,
+              freeBytes: 2302169088,
+              usedBytes: 14877700096,
+              usedPercent: 86.6,
+              speedMhz: 4800,
+              status: 'Good',
+            },
+            cleanup: {
+              releasableBytes: 1572864,
+            },
+          };
+      if (res) {
+        let memScan = res.ram?.scanResult || null;
+        if (target === 'ram' || target === 'all') {
+          if (window.electron?.invoke) {
+            memScan = await window.electron.invoke('health:run-memcheck').catch(() => null);
+          } else {
+            const t0 = performance.now();
+            const testedMb = 16;
+            const view = new Uint32Array((testedMb * 1024 * 1024) >>> 2);
+            let errors = 0;
+            for (let i = 0; i < view.length; i++) view[i] = (i & 1) === 0 ? 0xAAAAAAAA : 0x55555555;
+            for (let i = 0; i < view.length; i++) {
+              if (view[i] !== ((i & 1) === 0 ? 0xAAAAAAAA : 0x55555555)) errors++;
+            }
+            memScan = {
+              ok: errors === 0,
+              status: errors === 0 ? 'Good' : 'Attention',
+              testedMb,
+              errors,
+              durationMs: Math.max(1, Math.round(performance.now() - t0)),
+            };
+          }
+        }
+        setHealthStorageRam(prev => ({
+          ...res,
+          ram: {
+            ...res.ram,
+            status: memScan?.status || res.ram?.status || 'Good',
+            scanResult: memScan || prev?.ram?.scanResult || null,
+          },
+        }));
+        const now = new Date();
+        setHealthTimestamps(prev => {
+          const nextDisks = { ...prev.disks };
+          if (target === 'disk' && diskId != null) {
+            nextDisks[diskId] = now;
+          } else if (target === 'all' && Array.isArray(res.disks)) {
+            res.disks.forEach(d => { nextDisks[d.id] = now; });
+          }
+          return {
+            ...prev,
+            disks: nextDisks,
+            ram: (target === 'ram' || target === 'all') ? now : prev.ram,
+          };
+        });
+      }
+    } catch {}
+    setHealthChecking(prev => ({
+      ...prev,
+      diskId: target === 'disk' ? null : prev.diskId,
+      ram: target === 'ram' || target === 'all' ? false : prev.ram,
+    }));
+  };
+
+  const runCheckupAll = async () => {
+    setHealthChecking(prev => ({ ...prev, all: true }));
+    await Promise.all([checkBatteryHealth(), checkStorageAndRam('all')]);
+    setHealthChecking(prev => ({ ...prev, all: false }));
+  };
+
+  const runQuickCleanup = async (overrideOpts = null) => {
+    const opts = overrideOpts && typeof overrideOpts === 'object' ? overrideOpts : cleanupOptions;
+    setHealthChecking(prev => ({ ...prev, cleanup: true }));
+    setCleanupNotice(null);
+    try {
+      const res = window.electron?.invoke
+        ? await window.electron.invoke('health:quick-cleanup', opts)
+        : { ok: true, freedBytes: healthStorageRam?.cleanup?.releasableBytes ?? 1572864, remainingReleasableBytes: 0 };
+      if (res?.ok) {
+        setHealthStorageRam(prev => prev ? { ...prev, cleanup: { releasableBytes: res.remainingReleasableBytes ?? 0 } } : prev);
+        setCleanupNotice(`Freed ${formatHealthBytes(res.freedBytes || 0)} of temporary files.`);
+      }
+    } catch {}
+    setHealthChecking(prev => ({ ...prev, cleanup: false }));
+  };
+
+  const openAdvancedCleanup = () => {
+    window.electron?.invoke('health:open-advanced-cleanup').catch(() => {});
+  };
+
+  const toggleBatteryCalibration = async () => {
+    if (calibrationState.running) {
+      await window.nitro?.stopBatteryCalibration?.().catch(() => {});
+      setCalibrationState({ running: false, statusText: 'Calibration stopped.', error: null });
+      return;
+    }
+    if (!window.nitro?.startBatteryCalibration) {
+      setCalibrationState({
+        running: true,
+        statusText: 'Calibration running (dev preview). Keep AC adapter plugged in until complete.',
+        error: null,
+      });
+      setHealthTimestamps(prev => ({ ...prev, calibration: new Date() }));
+      return;
+    }
+    try {
+      const res = await window.nitro.startBatteryCalibration();
+      if (res?.ok) {
+        setCalibrationState({
+          running: true,
+          statusText: 'Calibration running. Keep AC adapter plugged in until complete.',
+          error: null,
+        });
+        setHealthTimestamps(prev => ({ ...prev, calibration: new Date() }));
+      } else {
+        const msg = res?.result === 'NeedAdapter'
+          ? 'Plug in the AC adapter before starting Battery Calibration.'
+          : res?.result === 'Unsupported'
+          ? 'Battery Calibration is not supported by this laptop’s firmware.'
+          : `Unable to start calibration (${res?.result || 'unavailable'}).`;
+        setCalibrationState({ running: false, statusText: null, error: msg });
+      }
+    } catch {
+      setCalibrationState({ running: false, statusText: null, error: 'Could not start battery calibration. Make sure AC power is connected. (Error NH-CAL01)' });
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'health' && !healthBattery && !healthStorageRam && !healthChecking.all) {
+      runCheckupAll();
+    }
+  }, [activeTab]);
+
+  const healthPanelJSX = (() => {
+    const batPct = telemetry?.battery?.percent ?? (!window.electron && healthBattery ? 100 : (healthBattery ? healthBattery.healthPercent : null));
+    const batStatus = healthBattery?.status || (telemetry?.battery ? 'Good' : '—');
+    const batStatusColor = batStatus === 'Good' ? 'text-emerald-400' : batStatus === 'Fair' ? 'text-amber-400' : batStatus === 'Replace' ? 'text-red-400' : 'text-slate-300';
+    const disks = healthStorageRam?.disks || [];
+    const ram = healthStorageRam?.ram;
+    const releasableBytes = healthStorageRam?.cleanup?.releasableBytes ?? 0;
+    const overallStatus = batStatus === 'Replace' || disks.some(d => d.healthStatus && d.healthStatus !== 'Healthy')
+      ? 'Attention'
+      : (healthChecking.all ? 'Checking...' : 'Good');
+    const lastChecked = healthTimestamps.battery || healthTimestamps.ram;
+    const cardRadius = isCyberpunk ? 'rounded-none' : 'rounded-2xl';
+    const pillRadius = isCyberpunk ? 'rounded-none' : 'rounded-full';
+    const btnRadius = isCyberpunk ? 'rounded-none' : 'rounded-xl';
+    const barRadius = isCyberpunk ? 'rounded-none' : 'rounded-full';
+    const cardSurface = isCyberpunk
+      ? 'bg-[#050508]/90 border-[#fcee09]/30 cyber-scanlines'
+      : 'bg-[rgba(var(--surface-rgb),0.9)] border-white/10';
+    const innerBox = isCyberpunk
+      ? 'bg-black/60 border-[#fcee09]/20'
+      : 'bg-black/40 border-white/15';
+
+    const StatusPill = ({ status }) => {
+      const isGood = status === 'Good' || status === 'Healthy';
+      const isWarn = status === 'Fair' || status === 'Warning' || status === 'Attention';
+      return (
+        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-bold border ${pillRadius} ${isCyberpunk ? 'font-mono uppercase tracking-wider' : ''} ${
+          isGood
+            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+            : isWarn
+            ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
+            : 'border-white/15 bg-white/5 text-slate-300'
+        }`}>
+          {isGood && <CheckCircle size={11} />}
+          <span>{status}</span>
+        </span>
+      );
+    };
+
+    return (
+      <div className={`flex-1 p-5 overflow-y-auto ${isCyberpunk ? 'font-mono' : ''}`}>
+        <div className="w-full space-y-4">
+          {/* Top Full-Width Header Banner */}
+          <div className={`border p-5 flex flex-wrap items-center justify-between gap-4 ${cardSurface} ${cardRadius}`}>
+            <div className="flex items-center gap-3.5">
+              <div className={`w-10 h-10 flex items-center justify-center border ${
+                isCyberpunk ? 'border-[#ff003c]/60 bg-[#ff003c]/10' : 'border-[var(--accent)]/40 bg-[rgba(var(--accent-rgb),0.12)]'
+              } ${btnRadius}`}>
+                <ShieldCheck size={20} style={{ color: isCyberpunk ? '#fcee09' : 'var(--accent)' }} className={healthChecking.all ? 'animate-pulse' : ''} />
+              </div>
+              <div>
+                <div className={`text-lg font-black text-white tracking-tight ${isCyberpunk ? 'cyber-text-glitch tracking-wider uppercase' : ''}`}>
+                  {isCyberpunk ? '// SYSTEM_CHECKUP' : 'System Checkup'}
+                </div>
+                <div className={`text-xs ${isCyberpunk ? 'text-[#fcee09]/70' : 'text-slate-300'}`}>
+                  Check the health of your PC including battery, storage, and RAM.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-5 flex-wrap">
+              <div className="text-left">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <CheckCircle size={14} className={overallStatus === 'Good' ? 'text-emerald-400' : 'text-amber-400'} />
+                  <span>{isCyberpunk ? 'SYS_STATUS:' : 'System Status:'}</span>
+                  <span className={overallStatus === 'Good' ? 'text-emerald-400' : 'text-amber-400'}>{overallStatus}</span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Last checked: {formatCheckTimestamp(lastChecked)}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={healthChecking.all}
+                onClick={runCheckupAll}
+                className={`flex items-center gap-2 px-5 py-2.5 border font-bold text-xs tracking-wider transition-all ${btnRadius} ${
+                  isCyberpunk
+                    ? 'border-[#fcee09]/70 bg-[#fcee09]/15 text-[#fcee09] hover:bg-[#fcee09]/25 uppercase'
+                    : 'border-[var(--accent)]/50 bg-[rgba(var(--accent-rgb),0.16)] text-white hover:bg-[rgba(var(--accent-rgb),0.26)]'
+                } disabled:opacity-50`}
+              >
+                <RefreshCw size={14} className={healthChecking.all ? 'animate-spin' : ''} style={{ color: 'var(--accent)' }} />
+                <span>{healthChecking.all ? 'Running...' : (isCyberpunk ? 'RUN_FULL_CHECKUP' : 'Run Full Checkup')}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Main Layout: 2/3 Left (2-Col Component Grid) + 1/3 Right (Optimization Card) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left: 2-Column Component Cards */}
+            <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Battery Card */}
+              <div className={`border p-5 flex flex-col gap-4 ${cardSurface} ${cardRadius}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Battery size={16} style={{ color: 'var(--accent)' }} />
+                    <span>{isCyberpunk ? '// BATTERY' : 'Battery'}</span>
+                  </div>
+                  <StatusPill status={healthChecking.battery ? 'Checking...' : batStatus} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium">Battery Power</span>
+                    <span className="text-white font-black tabular-nums">{batPct != null ? `${batPct}%` : '—'}</span>
+                  </div>
+                  <div className={`h-2 ${barRadius} bg-white/10 overflow-hidden`}>
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{ width: `${Math.max(0, Math.min(100, batPct ?? 0))}%`, backgroundColor: 'var(--accent)' }}
+                    />
+                  </div>
+                </div>
+
+                <div className={`grid grid-cols-3 gap-2 pt-2 border-t ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
+                  <div>
+                    <div className="text-[11px] text-slate-400">Temperature</div>
+                    <div className="text-xs font-bold text-white mt-0.5">
+                      {(healthBattery?.temperatureC ?? telemetry?.battery?.temperatureC) != null
+                        ? `${healthBattery?.temperatureC ?? telemetry?.battery?.temperatureC}°C`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-400">Cycle Count</div>
+                    <div className="text-xs font-bold text-white mt-0.5">
+                      {healthBattery?.cycleCount != null ? healthBattery.cycleCount : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-400">Status</div>
+                    <div className={`text-xs font-bold mt-0.5 ${batStatusColor}`}>
+                      {batStatus === 'Good' ? 'Healthy' : batStatus}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setBatteryUsageOpen(v => !v)}
+                  className="flex items-center gap-1 text-xs font-semibold hover:underline w-fit"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  <span>Check Battery Usage</span>
+                  <ChevronRight size={13} className={`transition-transform ${batteryUsageOpen ? 'rotate-90' : ''}`} />
+                </button>
+
+                {batteryUsageOpen && healthBattery && (
+                  <div className={`p-3 border grid grid-cols-2 gap-2 text-[11px] ${innerBox} ${btnRadius}`}>
+                    <div>
+                      <div className="text-slate-400">Design Capacity</div>
+                      <div className="text-white font-bold">{healthBattery.designCapacity ? `${healthBattery.designCapacity} mWh` : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Full Charge Capacity</div>
+                      <div className="text-white font-bold">{healthBattery.fullChargeCapacity ? `${healthBattery.fullChargeCapacity} mWh` : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Battery Health</div>
+                      <div className="text-white font-bold">{healthBattery.healthPercent != null ? `${healthBattery.healthPercent}%` : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Manufacturer</div>
+                      <div className="text-white font-bold truncate">{healthBattery.manufacturer || healthBattery.name || '—'}</div>
+                    </div>
+                  </div>
+                )}
+
+                <div className={`mt-auto flex items-center justify-between gap-2 pt-2.5 border-t ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
+                  <div className="text-[11px] text-slate-400">
+                    Last checked: {formatCheckTimestamp(healthTimestamps.battery)}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={healthChecking.battery}
+                    onClick={checkBatteryHealth}
+                    className={`px-5 py-2 border bg-white/5 hover:border-[var(--accent)] text-xs font-semibold tracking-wider text-white transition-all disabled:opacity-50 ${
+                      isCyberpunk ? 'border-[#fcee09]/30 rounded-none' : 'border-white/10 rounded-lg'
+                    }`}
+                  >
+                    {healthChecking.battery ? 'Checking...' : 'Check'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Storage Drive Cards */}
+              {disks.map((disk, idx) => {
+                const isCheckingDisk = healthChecking.all || healthChecking.diskId === disk.id;
+                const dHealth = disk.healthStatus === 'Healthy' ? 'Good' : (disk.healthStatus || 'Good');
+                const isHdd = String(disk.mediaType || '').toUpperCase() === 'HDD';
+                const ssdCountBefore = disks.slice(0, idx).filter(d => String(d.mediaType || '').toUpperCase() !== 'HDD').length;
+                const hddCountBefore = disks.slice(0, idx).filter(d => String(d.mediaType || '').toUpperCase() === 'HDD').length;
+                const driveHeading = isHdd
+                  ? (hddCountBefore === 0
+                      ? (isCyberpunk ? '// HARD_DRIVE' : 'Hard Drive')
+                      : (isCyberpunk ? `// HARD_DRIVE_${hddCountBefore + 1}` : `Hard Drive ${hddCountBefore + 1}`))
+                  : (ssdCountBefore === 0
+                      ? (isCyberpunk ? '// MAIN_SSD' : 'Main SSD')
+                      : ssdCountBefore === 1
+                      ? (isCyberpunk ? '// SECONDARY_SSD' : 'Secondary SSD')
+                      : (isCyberpunk ? `// SSD_${ssdCountBefore + 1}` : `SSD ${ssdCountBefore + 1}`));
+                return (
+                  <div key={disk.id} className={`border p-5 flex flex-col gap-4 ${cardSurface} ${cardRadius}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-sm font-bold text-white">
+                          <HardDrive size={16} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                          <span>{driveHeading}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-slate-400 truncate">{disk.name || `Disk ${disk.id}`}</span>
+                          {(disk.busType || disk.mediaType) && (
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 bg-white/5 border text-slate-300 shrink-0 ${
+                              isCyberpunk ? 'rounded-none border-[#fcee09]/30 text-[#fcee09]' : 'rounded border-white/10'
+                            }`}>
+                              {disk.busType || disk.mediaType}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <StatusPill status={isCheckingDisk ? 'Checking...' : dHealth} />
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {disk.volumes?.length > 0 ? disk.volumes.map((vol) => {
+                        const used = Math.max(0, (vol.totalBytes || 0) - (vol.freeBytes || 0));
+                        const usedPct = vol.totalBytes > 0 ? Math.round((used / vol.totalBytes) * 100) : 0;
+                        const freePct = vol.totalBytes > 0 ? ((vol.freeBytes / vol.totalBytes) * 100).toFixed(1) : '0.0';
+                        return (
+                          <div key={vol.letter} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-white">
+                                {vol.letter}\{vol.label ? <span className="font-normal text-slate-300 ml-1.5">({vol.label})</span> : null}
+                              </span>
+                              <span className="text-white font-bold tabular-nums">{formatHealthBytes(vol.totalBytes)}</span>
+                            </div>
+                            <div className={`h-2 ${barRadius} bg-white/10 overflow-hidden`}>
+                              <div
+                                className="h-full transition-all duration-300"
+                                style={{ width: `${usedPct}%`, backgroundColor: 'var(--accent)' }}
+                              />
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {formatHealthBytes(vol.freeBytes)} remaining ({freePct}%)
+                            </div>
+                          </div>
+                        );
+                      }) : (
+                        <div className="text-xs text-slate-400">
+                          Capacity: {disk.sizeBytes > 0 ? formatHealthBytes(disk.sizeBytes) : '—'}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className={`flex items-center gap-2 text-xs pt-2 border-t ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
+                      <span className="text-[11px] text-slate-400">Temperature</span>
+                      <span className="font-bold text-white tabular-nums">
+                        {disk.temperatureC != null ? `${disk.temperatureC}°C` : '—'}
+                      </span>
+                    </div>
+
+                    <div className={`mt-auto flex items-center justify-between gap-2 pt-2.5 border-t ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
+                      <div className="text-[11px] text-slate-400">
+                        Last checked: {formatCheckTimestamp(healthTimestamps.disks[disk.id])}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isCheckingDisk}
+                        onClick={() => checkStorageAndRam('disk', disk.id)}
+                        className={`px-5 py-2 border bg-white/5 hover:border-[var(--accent)] text-xs font-semibold tracking-wider text-white transition-all disabled:opacity-50 ${
+                          isCyberpunk ? 'border-[#fcee09]/30 rounded-none' : 'border-white/10 rounded-lg'
+                        }`}
+                      >
+                        {isCheckingDisk ? 'Checking...' : 'Check'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* RAM Card */}
+              <div className={`border p-5 flex flex-col gap-4 ${cardSurface} ${cardRadius}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-white">
+                    <MemoryStick size={16} style={{ color: 'var(--accent)' }} />
+                    <span>{isCyberpunk ? '// RAM_MODULE' : 'RAM'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {ram?.speedMhz && (
+                      <span className={`text-[10px] font-bold px-2 py-0.5 bg-white/5 border text-slate-300 ${
+                        isCyberpunk ? 'rounded-none border-[#fcee09]/30 text-[#fcee09]' : 'rounded border-white/10'
+                      }`}>
+                        {ram.speedMhz} MHz
+                      </span>
+                    )}
+                    <StatusPill status={healthChecking.ram ? 'Checking...' : (ram?.status || 'Good')} />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium">RAM Usage</span>
+                    <span className="text-white font-black tabular-nums">
+                      {ram?.usedPercent != null ? `${ram.usedPercent}%` : '—'}
+                    </span>
+                  </div>
+                  <div className={`h-2 ${barRadius} bg-white/10 overflow-hidden`}>
+                    <div
+                      className="h-full transition-all duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, ram?.usedPercent ?? 0))}%`,
+                        backgroundColor: 'var(--accent)',
+                      }}
+                    />
+                  </div>
+                  {ram?.totalBytes > 0 && (
+                    <div className="text-[11px] text-slate-400">
+                      {formatHealthBytes(ram.usedBytes)} used / {formatHealthBytes(ram.totalBytes)} total
+                    </div>
+                  )}
+                  {ram?.scanResult && (
+                    <div className={`text-[11px] font-medium ${ram.scanResult.errors === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      Quick MemCheck: {ram.scanResult.testedMb} MB {ram.scanResult.errors === 0 ? 'passed' : 'failed'} • {ram.scanResult.errors} errors ({ram.scanResult.durationMs} ms)
+                    </div>
+                  )}
+                </div>
+
+                <div className={`mt-auto flex items-center justify-between gap-2 pt-2.5 border-t ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
+                  <div className="text-[11px] text-slate-400">
+                    Last checked: {formatCheckTimestamp(healthTimestamps.ram)}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={healthChecking.ram}
+                    onClick={() => checkStorageAndRam('ram')}
+                    className={`px-5 py-2 border bg-white/5 hover:border-[var(--accent)] text-xs font-semibold tracking-wider text-white transition-all disabled:opacity-50 ${
+                      isCyberpunk ? 'border-[#fcee09]/30 rounded-none' : 'border-white/10 rounded-lg'
+                    }`}
+                  >
+                    {healthChecking.ram ? 'Scanning...' : 'Check'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Unified Optimization Card */}
+            <div className="lg:col-span-4">
+              <div className={`border p-5 space-y-3.5 ${cardSurface} ${cardRadius}`}>
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Zap size={16} style={{ color: isCyberpunk ? '#ff003c' : 'var(--accent)' }} />
+                  <span>{isCyberpunk ? '// OPTIMIZATION' : 'Optimization'}</span>
+                </div>
+
+                {/* Battery Calibration Row */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleBatteryCalibration}
+                    className={`flex-1 flex items-center justify-between px-3.5 py-2.5 border text-xs font-bold transition-all ${btnRadius} ${
+                      calibrationState.running
+                        ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                        : `${innerBox} text-white hover:border-[var(--accent)]/60`
+                    }`}
+                  >
+                    <span>{calibrationState.running ? 'Stop Calibration' : 'Battery Calibration'}</span>
+                    <ChevronRight size={14} className="text-slate-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalibrationInfoOpen(v => !v)}
+                    title="Battery Calibration Info"
+                    className={`p-2 border transition-colors ${btnRadius} ${
+                      calibrationInfoOpen
+                        ? 'border-[var(--accent)]/60 bg-[rgba(var(--accent-rgb),0.12)] text-white'
+                        : `${innerBox} text-slate-400 hover:text-white`
+                    }`}
+                  >
+                    <Info size={15} />
+                  </button>
+                </div>
+
+                {calibrationInfoOpen && (
+                  <div className={`p-3 border text-[11px] text-slate-300 space-y-1.5 leading-relaxed ${innerBox} ${btnRadius}`}>
+                    <div className="font-bold text-white">How Battery Calibration works</div>
+                    <p>
+                      Charges the battery to 100%, performs a full discharge cycle, and recharges back to 100% so Windows reports accurate battery capacity and percentage.
+                    </p>
+                    <p className="text-amber-300/90">
+                      Keep the AC adapter plugged in and avoid sleeping or shutting down until calibration finishes.
+                    </p>
+                  </div>
+                )}
+
+                {calibrationState.statusText && (
+                  <div className={`text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5 ${btnRadius}`}>
+                    {calibrationState.statusText}
+                  </div>
+                )}
+                {calibrationState.error && (
+                  <div className={`text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1.5 ${btnRadius}`}>
+                    {calibrationState.error}
+                  </div>
+                )}
+
+                {/* Charge Limit (80%) Toggle Row */}
+                <ToggleWidget
+                  disabled={!caps?.battery?.chargeLimit && Boolean(window.electron)}
+                  checked={Boolean(powerSettings.chargeLimit ?? snapshot?.firmware?.chargeLimit)}
+                  onChange={(val) => updatePowerSetting({ chargeLimit: val })}
+                  className="px-3.5 py-2.5"
+                >
+                  <div className="pr-2">
+                    <div className="text-xs font-bold text-white">Battery Charge Limit (80%)</div>
+                  </div>
+                  <ToggleSwitch
+                    disabled={!caps?.battery?.chargeLimit && Boolean(window.electron)}
+                    checked={Boolean(powerSettings.chargeLimit ?? snapshot?.firmware?.chargeLimit)}
+                    onChange={(val) => updatePowerSetting({ chargeLimit: val })}
+                  />
+                </ToggleWidget>
+
+                <div className={`border-t pt-3 space-y-3 ${isCyberpunk ? 'border-[#fcee09]/20' : 'border-white/10'}`}>
+                  {/* Quick Cleanup Row */}
+                  <div className="flex items-start gap-2">
+                    <button
+                      type="button"
+                      disabled={healthChecking.cleanup}
+                      onClick={() => runQuickCleanup()}
+                      className={`flex-1 flex items-center justify-between gap-2 px-3.5 py-2.5 border hover:border-[var(--accent)]/60 text-left transition-all disabled:opacity-50 ${innerBox} ${btnRadius}`}
+                    >
+                      <div>
+                        <div className="text-xs font-bold text-white">
+                          {healthChecking.cleanup ? 'Cleaning...' : 'Quick Cleanup'}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          Free up temporary and cache files ({formatHealthBytes(releasableBytes)})
+                        </div>
+                      </div>
+                      <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCleanupSettingsOpen(v => !v)}
+                      title="Cleanup Settings"
+                      className={`p-2 border transition-colors ${btnRadius} ${
+                        cleanupSettingsOpen
+                          ? 'border-[var(--accent)]/60 bg-[rgba(var(--accent-rgb),0.12)] text-white'
+                          : `${innerBox} text-slate-400 hover:text-white`
+                      }`}
+                    >
+                      <Wrench size={15} />
+                    </button>
+                  </div>
+
+                  {cleanupSettingsOpen && (
+                    <div className={`p-3 border space-y-2 text-[11px] ${innerBox} ${btnRadius}`}>
+                      <div className="font-bold text-white">Quick Cleanup Targets</div>
+                      {[
+                        { key: 'userTemp', label: 'User Temporary Files (%TEMP%)' },
+                        { key: 'windowsTemp', label: 'Windows Temp (C:\\Windows\\Temp)' },
+                        { key: 'shaderCache', label: 'DirectX Shader Cache' },
+                        { key: 'recycleBin', label: 'Empty Recycle Bin' },
+                      ].map(opt => (
+                        <label key={opt.key} className="flex items-center gap-2 text-slate-300 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(cleanupOptions[opt.key])}
+                            onChange={(e) => setCleanupOptions(prev => ({ ...prev, [opt.key]: e.target.checked }))}
+                            className="accent-[var(--accent)]"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {cleanupNotice && (
+                    <div className={`flex items-center gap-2 text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1.5 ${btnRadius}`}>
+                      <CheckCircle size={13} className="shrink-0" />
+                      <span>{cleanupNotice}</span>
+                    </div>
+                  )}
+
+                  {/* Advanced Cleanup Button (opens classic cleanmgr.exe) */}
+                  <button
+                    type="button"
+                    onClick={openAdvancedCleanup}
+                    className={`w-full py-2 px-3.5 border text-xs font-bold text-white transition-all text-center ${
+                      isCyberpunk
+                        ? 'border-[#fcee09]/40 bg-[#fcee09]/10 hover:bg-[#fcee09]/20 text-[#fcee09]'
+                        : 'border-[var(--accent)]/40 bg-[rgba(var(--accent-rgb),0.1)] hover:bg-[rgba(var(--accent-rgb),0.2)]'
+                    } ${btnRadius}`}
+                  >
+                    Advanced Cleanup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  })();
 
   const settingsPanelJSX = (
     <div className="flex-1 p-6 overflow-y-auto">
@@ -3627,7 +4949,7 @@ const App = () => {
             <h3 className="text-sm font-black text-white tracking-widest flex items-center gap-2">
               <Monitor size={16} style={{ color: 'var(--accent)' }} /> Window &amp; System Tray
             </h3>
-            <span className="text-[10px] font-bold text-slate-400 tracking-widest">Close Behavior</span>
+            <span className="text-xs font-bold text-slate-200 tracking-wider">Close Behavior</span>
           </div>
           <p className="text-xs text-slate-400 leading-relaxed">
             Choose what happens when you close Nitro Hub. Keeping it in the system tray allows instant reopening and keeps custom fan curves active.
@@ -3696,9 +5018,11 @@ const App = () => {
             }}
           >
             <div>
-              <div className="text-xs font-bold text-white">Override NitroSense / PredatorSense Key</div>
+              <div className="text-xs font-bold text-white">
+                Override {activeBrand === 'predator' ? 'PredatorSense' : 'NitroSense'} Key
+              </div>
               <div className="text-xs font-medium text-slate-300 mt-0.5">
-                Redirect the dedicated Sense key on supported Acer laptops to launch or focus Nitro Hub instead.
+                Redirect the dedicated {activeBrand === 'predator' ? 'PredatorSense' : 'NitroSense'} key to launch or focus Nitro Hub instead.
               </div>
             </div>
             <ToggleSwitch
@@ -3707,6 +5031,135 @@ const App = () => {
                 setSenseKeyOverride(val);
                 const res = await window.electron?.invoke('set-sense-key-override', val).catch(() => null);
                 if (res && typeof res.enabled === 'boolean') setSenseKeyOverride(res.enabled);
+              }}
+            />
+          </ToggleWidget>
+
+          <div className="bg-black/40 rounded-xl border border-white/10 overflow-hidden">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={async () => {
+                const val = !modeSwitchHotkeyEnabled;
+                setModeSwitchHotkeyEnabled(val);
+                await window.electron?.invoke('set-hotkey-config', {
+                  modeSwitchHotkeyEnabled: val,
+                  lockKeysOsdEnabled,
+                  senseKeySingleAction,
+                }).catch(() => null);
+              }}
+              onKeyDown={async (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  const val = !modeSwitchHotkeyEnabled;
+                  setModeSwitchHotkeyEnabled(val);
+                  await window.electron?.invoke('set-hotkey-config', {
+                    modeSwitchHotkeyEnabled: val,
+                    lockKeysOsdEnabled,
+                    senseKeySingleAction,
+                  }).catch(() => null);
+                }
+              }}
+              className="flex items-center justify-between gap-4 p-4 cursor-pointer hover:bg-white/[0.02] transition-colors"
+            >
+              <div>
+                <div className="text-xs font-bold text-white">
+                  {caps?.modeKey || activeBrand === 'predator'
+                    ? 'Mode Switch Key & Hotkey (with On-Screen Indicator)'
+                    : `Quick Mode Switch (${activeBrand === 'predator' ? 'Shift + PredatorSense' : 'Shift + NitroSense'})`}
+                </div>
+                <div className="text-xs font-medium text-slate-300 mt-0.5">
+                  {caps?.modeKey || activeBrand === 'predator'
+                    ? 'Cycle operating modes using the dedicated Mode Switch key (or Left/Right Shift + PredatorSense) and show the topmost on-screen mode indicator.'
+                    : 'Press Left or Right Shift + NitroSense to cycle operating modes and show the topmost on-screen mode indicator.'}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={modeSwitchHotkeyEnabled}
+                onChange={async (val) => {
+                  setModeSwitchHotkeyEnabled(val);
+                  await window.electron?.invoke('set-hotkey-config', {
+                    modeSwitchHotkeyEnabled: val,
+                    lockKeysOsdEnabled,
+                    senseKeySingleAction,
+                  }).catch(() => null);
+                }}
+              />
+            </div>
+
+            {!caps?.modeKey && (
+              <div
+                className={`flex items-center justify-between gap-4 px-4 py-3.5 border-t border-white/10 bg-black/25 transition-opacity ${
+                  modeSwitchHotkeyEnabled ? 'opacity-100' : 'opacity-40 pointer-events-none'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    {activeBrand === 'predator' ? 'PredatorSense' : 'NitroSense'} Single-Press Action
+                  </div>
+                  <div className="text-xs font-medium text-slate-300 mt-0.5">
+                    {modeSwitchHotkeyEnabled
+                      ? 'Choose what a single press does on models without a dedicated Mode Switch key (Shift + Sense key always cycles modes).'
+                      : 'Disabled while Quick Mode Switch is turned off.'}
+                  </div>
+                </div>
+                <div className="inline-flex rounded-lg border border-white/10 bg-black/60 p-1 gap-1 shrink-0">
+                  {[
+                    { id: 'open', label: 'Open Nitro Hub' },
+                    { id: 'cycle', label: 'Cycle Mode' },
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!modeSwitchHotkeyEnabled}
+                      onClick={async () => {
+                        setSenseKeySingleAction(opt.id);
+                        await window.electron?.invoke('set-hotkey-config', {
+                          modeSwitchHotkeyEnabled,
+                          lockKeysOsdEnabled,
+                          senseKeySingleAction: opt.id,
+                        }).catch(() => null);
+                      }}
+                      className={`px-3 py-1 rounded-md text-xs font-semibold transition-all disabled:cursor-not-allowed ${
+                        senseKeySingleAction === opt.id
+                          ? 'bg-[rgba(var(--accent-rgb),0.2)] border border-[var(--accent)] text-white'
+                          : 'border border-transparent text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <ToggleWidget
+            checked={lockKeysOsdEnabled}
+            onChange={async (val) => {
+              setLockKeysOsdEnabled(val);
+              await window.electron?.invoke('set-hotkey-config', {
+                modeSwitchHotkeyEnabled,
+                lockKeysOsdEnabled: val,
+                senseKeySingleAction,
+              }).catch(() => null);
+            }}
+          >
+            <div>
+              <div className="text-xs font-bold text-white">Lock Key On-Screen Indicators</div>
+              <div className="text-xs font-medium text-slate-300 mt-0.5">
+                Show themed on-screen indicators when Caps Lock, Num Lock, or Scroll Lock is toggled ON or OFF.
+              </div>
+            </div>
+            <ToggleSwitch
+              checked={lockKeysOsdEnabled}
+              onChange={async (val) => {
+                setLockKeysOsdEnabled(val);
+                await window.electron?.invoke('set-hotkey-config', {
+                  modeSwitchHotkeyEnabled,
+                  lockKeysOsdEnabled: val,
+                  senseKeySingleAction,
+                }).catch(() => null);
               }}
             />
           </ToggleWidget>
@@ -3730,7 +5183,7 @@ const App = () => {
                 onChange={(val) => updateKeyboardSetting('fnLock', val)}
               />
             ) : (
-              <span className="text-[10px] font-bold text-slate-500 px-3 py-1 rounded-lg bg-white/5 border border-white/10">
+              <span className="text-xs font-bold text-slate-300 px-3 py-1 rounded-lg bg-white/5 border border-white/10">
                 Unsupported
               </span>
             )}
@@ -3889,7 +5342,31 @@ const App = () => {
   const allInstalledThemes = [
     ...builtInThemes,
     ...installedCustomThemes.map(t => ({ ...t, builtIn: false })),
-  ].sort((a, b) => (a.id === uiTheme ? -1 : b.id === uiTheme ? 1 : 0));
+  ];
+
+  const mixThemeCards = customThemeMixes.map(mix => {
+    const appBase = allInstalledThemes.find(t => t.id === mix.appThemeId) || builtInThemes[0];
+    const overlayBase = mix.overlayThemeId === 'match'
+      ? appBase
+      : (allInstalledThemes.find(t => t.id === mix.overlayThemeId) || appBase);
+    return {
+      ...appBase,
+      id: mix.id,
+      baseThemeId: appBase.id,
+      name: mix.name,
+      tag: 'Custom Mix',
+      desc: `App: ${appBase.name} · Overlay: ${overlayBase.name}`,
+      builtIn: false,
+      isMix: true,
+      mixData: mix,
+    };
+  });
+
+  const installedDisplayThemes = [...allInstalledThemes, ...mixThemeCards].sort((a, b) => {
+    const aActive = activeMixId ? a.id === activeMixId : (!a.isMix && a.id === uiTheme);
+    const bActive = activeMixId ? b.id === activeMixId : (!b.isMix && b.id === uiTheme);
+    return aActive ? -1 : bActive ? 1 : 0;
+  });
 
   const sortedBrowseThemes = [...browseThemes].sort((a, b) => {
     if (browseFilter === 'downloads') return (b.downloads || 0) - (a.downloads || 0);
@@ -3900,21 +5377,24 @@ const App = () => {
   });
 
   const renderThemeCard = (theme, listMode = 'installed') => {
-    const isActive = uiTheme === theme.id;
-    const isCyberCard = theme.id === 'cyberpunk';
+    const isActive = listMode === 'installed'
+      ? (activeMixId ? theme.id === activeMixId : (!theme.isMix && uiTheme === theme.id))
+      : uiTheme === theme.id;
+    const visualId = theme.baseThemeId || theme.id;
+    const isCyberCard = visualId === 'cyberpunk';
     const isSquareCard = theme.radius === 'square' || isCyberCard;
     const isGlitchCard = theme.logoEffect === 'glitch' || isCyberCard;
     const isMonoCard = theme.font === 'mono' || isCyberCard;
     const cardAccent = isCyberCard
       ? cyberAccent
-      : theme.id === 'default'
+      : visualId === 'default'
       ? defaultThemeAccent
-      : (customThemeAccents[theme.id] || theme.accent || '#00e5ff');
+      : (customThemeAccents[visualId] || theme.accent || '#00e5ff');
     const cardAccentRgb = hexToRgbTuple(cardAccent);
     const cardSecondary = isCyberCard ? '#ff003c' : (theme.secondaryAccent || cardAccent);
     const cardBg = isCyberCard
       ? '#040406'
-      : theme.id === 'default'
+      : visualId === 'default'
       ? defaultThemeBg
       : (theme.bg || '#030508');
     const isHovered = hoveredThemeId === `${listMode}:${theme.id}`;
@@ -4113,7 +5593,7 @@ const App = () => {
                 <button
                   type="button"
                   disabled={isActive}
-                  onClick={() => handleUiThemeChange(theme.id)}
+                  onClick={() => (theme.isMix ? handleApplyMix(theme.mixData) : handleUiThemeChange(theme.id))}
                   className={`flex-1 py-2 px-2.5 rounded-lg border text-xs font-semibold transition-all ${
                     previewSquare
                       ? isActive
@@ -4136,14 +5616,32 @@ const App = () => {
                   {isActive ? 'Applied' : 'Apply'}
                 </button>
                 {!theme.builtIn && (
-                  <button
-                    type="button"
-                    title="Uninstall Theme"
-                    onClick={() => handleDeleteTheme(theme)}
-                    className="p-2 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400 hover:border-red-500/60 hover:text-red-400 transition-all shrink-0"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <>
+                    {theme.isMix && (
+                      <button
+                        type="button"
+                        title="Edit Custom Theme"
+                        onClick={() => {
+                          setEditingMixId(theme.id);
+                          setMixName(theme.mixData?.name || theme.name || '');
+                          setMixAppTheme(theme.mixData?.appThemeId || 'default');
+                          setMixOverlayTheme(theme.mixData?.overlayThemeId || 'match');
+                          setIsThemeMixOpen(true);
+                        }}
+                        className="p-2 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400 hover:border-[var(--accent)] hover:text-white transition-all shrink-0"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      title={theme.isMix ? 'Delete Custom Theme' : 'Uninstall Theme'}
+                      onClick={() => (theme.isMix ? handleDeleteMix(theme.id) : handleDeleteTheme(theme))}
+                      className="p-2 rounded-lg border border-white/10 bg-white/[0.03] text-slate-400 hover:border-red-500/60 hover:text-red-400 transition-all shrink-0"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </>
                 )}
               </>
             ) : (
@@ -4210,7 +5708,7 @@ const App = () => {
                     : 'border border-transparent text-slate-400 hover:text-white'
                 }`}
               >
-                Installed ({allInstalledThemes.length})
+                Installed ({installedDisplayThemes.length})
               </button>
               <button
                 type="button"
@@ -4227,6 +5725,20 @@ const App = () => {
                 Browse
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingMixId(null);
+                setMixName('');
+                setMixAppTheme(uiTheme);
+                setMixOverlayTheme(overlayThemeOverride);
+                setIsThemeMixOpen(true);
+              }}
+              className="px-3.5 py-2 rounded-lg border border-white/15 bg-white/5 hover:border-[var(--accent)] text-xs font-semibold text-white tracking-wider transition-all flex items-center gap-1.5"
+            >
+              <Plus size={13} style={{ color: 'var(--accent)' }} />
+              Create
+            </button>
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
@@ -4369,7 +5881,7 @@ const App = () => {
             </div>
 
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,305px))] gap-5">
-              {allInstalledThemes.map(theme => renderThemeCard(theme, 'installed'))}
+              {installedDisplayThemes.map(theme => renderThemeCard(theme, 'installed'))}
             </div>
           </>
         ) : (
@@ -4436,6 +5948,152 @@ const App = () => {
             )}
           </>
         )}
+
+        {isThemeMixOpen && (
+          <div
+            className="fixed inset-0 z-[9995] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md modal-overlay"
+            onClick={() => setIsThemeMixOpen(false)}
+          >
+            <div
+              className="bg-[rgba(var(--surface-rgb),1)] border border-white/15 w-full max-w-lg rounded-2xl shadow-[0_0_60px_rgba(var(--accent-rgb),0.18)] overflow-hidden modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-5 border-b border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  {editingMixId ? (
+                    <Pencil size={16} style={{ color: 'var(--accent)' }} />
+                  ) : (
+                    <Plus size={16} style={{ color: 'var(--accent)' }} />
+                  )}
+                  <div>
+                    <h3 className="text-sm font-black text-white tracking-wider">
+                      {editingMixId ? 'Edit Custom Theme' : 'Create Custom Theme'}
+                    </h3>
+                    <p className="text-xs text-slate-400">Name your theme and mix any app theme with any overlay theme.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsThemeMixOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-white flex items-center gap-1">
+                    Theme Name <span className="text-[10px] font-semibold text-red-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={mixName}
+                    onChange={(e) => setMixName(e.target.value)}
+                    placeholder="Enter a theme name (e.g. Cyber Acrylic)"
+                    maxLength={32}
+                    className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 focus:border-[var(--accent)] outline-none text-xs font-medium text-white placeholder:text-slate-500"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-white">Global App Theme</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {allInstalledThemes.map(t => (
+                      <button
+                        key={`mix-app-${t.id}`}
+                        type="button"
+                        onClick={() => setMixAppTheme(t.id)}
+                        className={`px-3 py-2.5 rounded-xl border text-left transition-all ${
+                          mixAppTheme === t.id
+                            ? 'bg-[rgba(var(--accent-rgb),0.16)] border-[var(--accent)] text-white'
+                            : 'bg-black/40 border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-xs font-bold truncate">{t.name}</div>
+                        <div className="text-[10px] text-slate-400 truncate">{t.tag || 'Theme'}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-white">Overlay Indicator Theme</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMixOverlayTheme('match')}
+                      className={`px-3 py-2.5 rounded-xl border text-left transition-all col-span-2 ${
+                        mixOverlayTheme === 'match'
+                          ? 'bg-[rgba(var(--accent-rgb),0.16)] border-[var(--accent)] text-white'
+                          : 'bg-black/40 border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">Match Global App Theme</div>
+                      <div className="text-[10px] text-slate-400">Automatically follows whichever app theme is active</div>
+                    </button>
+                    {allInstalledThemes.map(t => (
+                      <button
+                        key={`mix-osd-${t.id}`}
+                        type="button"
+                        onClick={() => setMixOverlayTheme(t.id)}
+                        className={`px-3 py-2.5 rounded-xl border text-left transition-all ${
+                          mixOverlayTheme === t.id
+                            ? 'bg-[rgba(var(--accent-rgb),0.16)] border-[var(--accent)] text-white'
+                            : 'bg-black/40 border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="text-xs font-bold truncate">{t.name}</div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {t.logoEffect === 'glitch' || t.id === 'cyberpunk' ? 'Glitch HUD overlay' : 'Acrylic overlay'}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-5 py-4 border-t border-white/10 flex items-center justify-end gap-2 bg-black/30">
+                <button
+                  type="button"
+                  onClick={() => setIsThemeMixOpen(false)}
+                  className="px-3.5 py-2 rounded-lg border border-white/10 text-xs font-semibold text-slate-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!mixName.trim()}
+                  onClick={() => {
+                    const finalName = mixName.trim();
+                    if (!finalName) return;
+                    const updatedMix = {
+                      id: editingMixId || `mix-${Date.now()}`,
+                      name: finalName,
+                      appThemeId: mixAppTheme,
+                      overlayThemeId: mixOverlayTheme,
+                    };
+                    setCustomThemeMixes(prev => {
+                      const next = editingMixId
+                        ? prev.map(m => (m.id === editingMixId ? updatedMix : m))
+                        : [...prev, updatedMix];
+                      try { localStorage.setItem('nitro-custom-theme-mixes', JSON.stringify(next)); } catch {}
+                      return next;
+                    });
+                    setIsThemeMixOpen(false);
+                    setEditingMixId(null);
+                    setThemesSubTab('installed');
+                    handleApplyMix(updatedMix);
+                  }}
+                  className="px-4 py-2 rounded-lg border border-[var(--accent)] bg-[rgba(var(--accent-rgb),0.18)] text-xs font-semibold text-white hover:brightness-110 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100"
+                >
+                  {editingMixId ? 'Save & Apply' : 'Create & Apply'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -4447,6 +6105,7 @@ const App = () => {
     personal: personalPanelJSX,
     powerboot: powerBootPanelJSX,
     monitoring: monitoringPanelJSX,
+    health: healthPanelJSX,
     settings: settingsPanelJSX,
     themes: themesPanelJSX,
   };
@@ -4673,6 +6332,7 @@ const App = () => {
             { id: 'personal', label: 'Lighting' },
             { id: 'powerboot', label: 'Power & boot' },
             { id: 'monitoring', label: 'Monitoring' },
+            { id: 'health', label: 'Checkup' },
             { id: 'settings', label: 'Settings' },
           ].map(t => (
             <NavTab key={t.id} id={t.id} label={t.label} activeTab={activeTab} onSelect={setActiveTab} />
@@ -4871,8 +6531,8 @@ const App = () => {
                 try {
                   const res = await window.electron?.invoke('check-windows-updates');
                   setWuResult(res);
-                } catch (e) {
-                  setWuResult({ count: 0, updates: [], error: String(e) });
+                } catch {
+                  setWuResult({ count: 0, updates: [], error: 'Could not check for Windows Updates right now. (Error NH-WU02)' });
                 } finally {
                   setWuStatus('done');
                 }
@@ -4934,8 +6594,8 @@ const App = () => {
                 try {
                   const res = await window.electron?.invoke('check-app-update');
                   setAppUpdate({ checking: false, result: res });
-                } catch (e) {
-                  setAppUpdate({ checking: false, result: { ok: false, error: String(e) } });
+                } catch {
+                  setAppUpdate({ checking: false, result: { ok: false, error: 'Could not check for app updates. Check your internet connection. (Error NH-UP01)' } });
                 }
               }}
               disabled={appUpdate.checking}

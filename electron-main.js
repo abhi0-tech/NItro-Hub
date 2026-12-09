@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, Notification, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, Notification, dialog, screen } from 'electron';
 import path from 'path';
 import os from 'os';
 import { fileURLToPath } from 'url';
@@ -23,6 +23,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const service = new ServiceClient();
 let mainWindow = null;
+let osdWindow = null;
+let osdHideTimer = null;
+let osdHideFinishTimer = null;
 let tray = null;
 let isQuitting = false;
 let unsubscribeService = null;
@@ -34,11 +37,15 @@ let latestSnapshot = null;
 let latestOperatingMode = 'Balanced';
 let startupModeApplied = false;
 let senseHookProc = null;
+let isForegroundFullscreen = false;
 let lastOnAcPower = null;
 let activeAppRuleExe = null;
 let savedPreAppProfile = null;
 let appWatcherTimer = null;
 const debugLogs = [];
+function userError(code, message) {
+  return `${message} (Error ${code})`;
+}
 
 function getServiceExePath() {
   return app.isPackaged
@@ -47,18 +54,22 @@ function getServiceExePath() {
 }
 
 function stopSenseKeyHook() {
+  isForegroundFullscreen = false;
   if (!senseHookProc) return;
   try { senseHookProc.kill(); } catch {}
   senseHookProc = null;
 }
 
-function startSenseKeyHook() {
+function startSenseKeyHook(restart = false) {
+  if (restart && senseHookProc) stopSenseKeyHook();
   if (senseHookProc) return;
   const exe = getServiceExePath();
   if (!fs.existsSync(exe)) return;
   try {
+    const prefs = readPrefs();
     const appExe = app.isPackaged ? app.getPath('exe') : process.execPath;
-    const proc = spawn(exe, ['--sense-hook', '--launch-app', appExe], {
+    const args = prefs.senseKeyOverride ? ['--sense-hook', '--launch-app', appExe] : ['--sense-hook'];
+    const proc = spawn(exe, args, {
       windowsHide: true,
       detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -71,13 +82,41 @@ function startSenseKeyHook() {
       const lines = buf.split(/\r?\n/);
       buf = lines.pop() || '';
       for (const line of lines) {
-        if (line.trim() === 'SENSE_KEY') {
-          showMainWindow();
+        const trimmed = line.trim();
+        if (trimmed === 'SENSE_SHIFT_KEY') {
+          const p = readPrefs();
+          if (p.senseKeyOverride && p.modeSwitchHotkeyEnabled !== false) {
+            cycleOperatingMode().catch(() => {});
+          }
+        } else if (trimmed === 'SENSE_KEY') {
+          const p = readPrefs();
+          if (!p.senseKeyOverride) continue;
+          if (p.senseKeySingleAction === 'cycle' && p.modeSwitchHotkeyEnabled !== false) {
+            cycleOperatingMode().catch(() => {});
+          } else {
+            showMainWindow();
+          }
+        } else if (trimmed.startsWith('FULLSCREEN ')) {
+          isForegroundFullscreen = trimmed === 'FULLSCREEN 1';
+          if (isForegroundFullscreen && osdWindow && !osdWindow.isDestroyed()) {
+            osdWindow.hide();
+          }
+        } else if (trimmed.startsWith('LOCK_KEY ')) {
+          const p = readPrefs();
+          if (p.lockKeysOsdEnabled !== false) {
+            const parts = trimmed.split(/\s+/);
+            const key = parts[1];
+            const on = parts[2] === '1';
+            showLockOsd({ key, on });
+          }
         }
       }
     });
     proc.on('exit', () => {
-      if (senseHookProc === proc) senseHookProc = null;
+      if (senseHookProc === proc) {
+        senseHookProc = null;
+        isForegroundFullscreen = false;
+      }
     });
     proc.on('error', () => {
       if (senseHookProc === proc) senseHookProc = null;
@@ -85,8 +124,10 @@ function startSenseKeyHook() {
   } catch {}
 }
 
-function syncSenseKeyHook(enabled) {
-  if (enabled) startSenseKeyHook();
+function syncSenseKeyHook(restart = false) {
+  const prefs = readPrefs();
+  const needed = Boolean(prefs.senseKeyOverride || prefs.lockKeysOsdEnabled !== false);
+  if (needed) startSenseKeyHook(restart);
   else stopSenseKeyHook();
 }
 
@@ -270,7 +311,19 @@ function startServiceSubscription() {
         cpuMhz: telemetry?.cpuMhz > 0 ? telemetry.cpuMhz : host.cpuMhz,
       });
     },
-    onNotice: (notice) => sendToRenderer('nitro:notice', notice),
+    onNotice: (notice) => {
+      if (readPrefs().modeSwitchHotkeyEnabled !== false) {
+        if (notice?.kind === 'OperatingModeSwitchedByKey') {
+          showModeOsd({ mode: notice.operatingMode || latestOperatingMode, powerLimit: notice.powerLimit });
+        } else if (notice?.kind === 'TurboUnavailable') {
+          showModeOsd({ mode: 'Turbo', unavailable: true, powerLimit: notice.powerLimit });
+        }
+      }
+      if (readPrefs().lockKeysOsdEnabled !== false && notice?.kind === 'WindowsKeyToggled') {
+        showLockOsd({ key: 'WIN', on: notice.detail === 'Locked' });
+      }
+      sendToRenderer('nitro:notice', notice);
+    },
     onRebuilt: (snapshot) => {
       latestSnapshot = snapshot;
       const mode = snapshot?.latest?.operatingMode || snapshot?.settings?.profile?.operatingMode;
@@ -292,7 +345,13 @@ function startServiceSubscription() {
       sendToRenderer('nitro:settings', settings);
     },
     onSenseKey: () => {
-      if (readPrefs().senseKeyOverride) showMainWindow();
+      const prefs = readPrefs();
+      if (!prefs.senseKeyOverride) return;
+      if (prefs.senseKeySingleAction === 'cycle' && prefs.modeSwitchHotkeyEnabled !== false) {
+        cycleOperatingMode().catch(() => {});
+      } else {
+        showMainWindow();
+      }
     },
   });
 }
@@ -434,7 +493,11 @@ function createWindow() {
   try { os.setPriority(os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}
   ensureDefaultAutoStart();
   const prefs = readPrefs();
-  if (prefs.senseKeyOverride) syncSenseKeyHook(true);
+  syncSenseKeyHook();
+  const startupPrefs = readPrefs();
+  if (startupPrefs.bluelightEnabled && Number(startupPrefs.bluelightLevel) > 0) {
+    applyBluelightShield(true, Number(startupPrefs.bluelightLevel)).catch(() => {});
+  }
   if (prefs.disableCpuBoost) applyCpuBoostDisabled(true).catch(() => {});
   syncAppProfileWatcher();
 
@@ -592,6 +655,323 @@ ipcMain.handle('nitro:start-dust-defender', async () => service.startDustDefende
 
 ipcMain.handle('nitro:read-battery-health', async () => service.readBatteryHealth());
 
+ipcMain.handle('nitro:start-battery-calibration', async () => service.startBatteryCalibration());
+
+ipcMain.handle('nitro:stop-battery-calibration', async () => service.stopBatteryCalibration());
+
+function getTempCleanupDirs() {
+  const dirs = [];
+  try {
+    const userTemp = os.tmpdir();
+    if (userTemp && fs.existsSync(userTemp)) dirs.push(userTemp);
+  } catch {}
+  const winTemp = 'C:\\Windows\\Temp';
+  try {
+    if (fs.existsSync(winTemp) && !dirs.some(d => d.toLowerCase() === winTemp.toLowerCase())) {
+      dirs.push(winTemp);
+    }
+  } catch {}
+  return dirs;
+}
+
+function scanDirBytesSafe(dirPath, maxEntries = 6000) {
+  let bytes = 0;
+  let count = 0;
+  const stack = [dirPath];
+  while (stack.length > 0 && count < maxEntries) {
+    const cur = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (count >= maxEntries) break;
+      count++;
+      const full = path.join(cur, entry.name);
+      try {
+        if (entry.isDirectory()) {
+          stack.push(full);
+        } else if (entry.isFile()) {
+          const st = fs.statSync(full);
+          bytes += st.size || 0;
+        }
+      } catch {}
+    }
+  }
+  return bytes;
+}
+
+function cleanDirFilesSafe(dirPath, maxEntries = 6000) {
+  let freed = 0;
+  let count = 0;
+  const stack = [dirPath];
+  while (stack.length > 0 && count < maxEntries) {
+    const cur = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (count >= maxEntries) break;
+      count++;
+      const full = path.join(cur, entry.name);
+      try {
+        if (entry.isDirectory()) {
+          stack.push(full);
+        } else if (entry.isFile()) {
+          const st = fs.statSync(full);
+          const sz = st.size || 0;
+          fs.unlinkSync(full);
+          freed += sz;
+        }
+      } catch {}
+    }
+  }
+  return freed;
+}
+
+ipcMain.handle('health:get-storage-ram', async () => {
+  const totalBytes = os.totalmem();
+  const freeBytes = os.freemem();
+  const usedPercent = totalBytes > 0 ? Math.round(((totalBytes - freeBytes) / totalBytes) * 1000) / 10 : 0;
+
+  let disks = [];
+  let ramSpeedMhz = null;
+  try {
+    const script = `
+      $ErrorActionPreference = 'SilentlyContinue'
+      $phys = @(Get-PhysicalDisk | Select-Object DeviceId, FriendlyName, MediaType, BusType, HealthStatus, OperationalStatus, Size)
+      $diskToParts = @{}
+      $logicals = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3")
+      $parts = @(Get-Partition | Where-Object { $_.DriveLetter })
+      foreach ($p in $parts) {
+        $dId = [string]$p.DiskNumber
+        if (-not $diskToParts.ContainsKey($dId)) { $diskToParts[$dId] = @() }
+        $ld = $logicals | Where-Object { $_.DeviceID -eq ($p.DriveLetter + ':') } | Select-Object -First 1
+        if ($ld) {
+          $diskToParts[$dId] += @{
+            letter = ($p.DriveLetter + ':')
+            label = [string]$ld.VolumeName
+            freeBytes = [int64]$ld.FreeSpace
+            totalBytes = [int64]$ld.Size
+          }
+        }
+      }
+      $diskOut = @()
+      foreach ($d in $phys) {
+        $id = [string]$d.DeviceId
+        $vols = if ($diskToParts.ContainsKey($id)) { $diskToParts[$id] } else { @() }
+        $diskOut += @{
+          id = $id
+          name = [string]$d.FriendlyName
+          mediaType = [string]$d.MediaType
+          busType = [string]$d.BusType
+          healthStatus = [string]$d.HealthStatus
+          operationalStatus = [string]$d.OperationalStatus
+          sizeBytes = [int64]$d.Size
+          volumes = @($vols)
+        }
+      }
+      if ($diskOut.Count -eq 0 -and $logicals.Count -gt 0) {
+        $vols = @($logicals | ForEach-Object {
+          @{ letter = [string]$_.DeviceID; label = [string]$_.VolumeName; freeBytes = [int64]$_.FreeSpace; totalBytes = [int64]$_.Size }
+        })
+        $diskOut += @{ id = '0'; name = 'System Storage'; mediaType = 'SSD'; busType = 'NVMe'; healthStatus = 'Healthy'; operationalStatus = 'OK'; sizeBytes = 0; volumes = $vols }
+      }
+      $mem = @(Get-CimInstance Win32_PhysicalMemory | Select-Object -ExpandProperty ConfiguredClockSpeed)
+      $speed = ($mem | Where-Object { $_ -gt 0 } | Select-Object -First 1)
+      @{ disks = @($diskOut); ramSpeedMhz = $speed } | ConvertTo-Json -Depth 5 -Compress
+    `;
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const [psRes, svcTempsRes] = await Promise.all([
+      execAsync(
+        `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+        { windowsHide: true, timeout: 10000 }
+      ).catch(() => ({ stdout: '' })),
+      service.readStorageTemps().catch(() => null),
+    ]);
+    const stdout = psRes?.stdout;
+    const svcTemps = svcTempsRes?.temps && typeof svcTempsRes.temps === 'object' ? svcTempsRes.temps : {};
+    const sysDrive = (process.env.SystemDrive || 'C:').toUpperCase();
+    if (stdout && stdout.trim()) {
+      const parsed = JSON.parse(stdout.trim());
+      if (Array.isArray(parsed.disks)) {
+        disks = parsed.disks
+          .map(d => {
+            const rawVols = Array.isArray(d.volumes) ? d.volumes : (d.volumes ? [d.volumes] : []);
+            const vols = [...rawVols].sort((a, b) => {
+              const al = String(a?.letter || '').toUpperCase();
+              const bl = String(b?.letter || '').toUpperCase();
+              if (al === sysDrive) return -1;
+              if (bl === sysDrive) return 1;
+              return al.localeCompare(bl);
+            });
+            const isSystem = vols.some(v => String(v?.letter || '').toUpperCase() === sysDrive);
+            const rawTemp = svcTemps[String(d.id)];
+            return {
+              ...d,
+              isSystem,
+              temperatureC: Number.isFinite(Number(rawTemp)) && Number(rawTemp) > 0 ? Number(rawTemp) : null,
+              volumes: vols,
+            };
+          })
+          .sort((a, b) => {
+            if (a.isSystem !== b.isSystem) return a.isSystem ? -1 : 1;
+            const aSsd = String(a.mediaType || '').toUpperCase() === 'SSD' || String(a.busType || '').toUpperCase() === 'NVME';
+            const bSsd = String(b.mediaType || '').toUpperCase() === 'SSD' || String(b.busType || '').toUpperCase() === 'NVME';
+            if (aSsd !== bSsd) return aSsd ? -1 : 1;
+            return Number(a.id) - Number(b.id);
+          });
+      }
+      if (parsed.ramSpeedMhz > 0) ramSpeedMhz = Number(parsed.ramSpeedMhz);
+    }
+  } catch {}
+
+  let releasableBytes = 0;
+  for (const dir of getTempCleanupDirs()) {
+    releasableBytes += scanDirBytesSafe(dir);
+  }
+
+  return {
+    disks,
+    ram: {
+      totalBytes,
+      freeBytes,
+      usedBytes: Math.max(0, totalBytes - freeBytes),
+      usedPercent,
+      speedMhz: ramSpeedMhz,
+      status: 'Good',
+    },
+    cleanup: {
+      releasableBytes,
+    },
+  };
+});
+
+ipcMain.handle('health:run-memcheck', async () => {
+  const start = Date.now();
+  const freeMb = Math.floor(os.freemem() / (1024 * 1024));
+  const testedMb = freeMb >= 512 ? 64 : 16;
+  const byteLen = testedMb * 1024 * 1024;
+  let errors = 0;
+
+  try {
+    const buf = Buffer.allocUnsafe(byteLen);
+    const view = new Uint32Array(buf.buffer, buf.byteOffset, byteLen >>> 2);
+    const len = view.length;
+
+    // Pass 1: Alternating checkerboard (0xAAAAAAAA / 0x55555555)
+    for (let i = 0; i < len; i++) {
+      view[i] = (i & 1) === 0 ? 0xAAAAAAAA : 0x55555555;
+    }
+    for (let i = 0; i < len; i++) {
+      const expected = (i & 1) === 0 ? 0xAAAAAAAA : 0x55555555;
+      if (view[i] !== expected) errors++;
+    }
+
+    // Pass 2: Stride/Hash pattern
+    for (let i = 0; i < len; i++) {
+      view[i] = Math.imul(i + 1, 2654435761) >>> 0;
+    }
+    for (let i = 0; i < len; i++) {
+      const expected = Math.imul(i + 1, 2654435761) >>> 0;
+      if (view[i] !== expected) errors++;
+    }
+
+    // Pass 3: All-ones (0xFFFFFFFF) then Zero-fill (0x00000000)
+    view.fill(0xFFFFFFFF);
+    for (let i = 0; i < len; i++) {
+      if (view[i] !== 0xFFFFFFFF) errors++;
+    }
+    view.fill(0);
+    for (let i = 0; i < len; i++) {
+      if (view[i] !== 0) errors++;
+    }
+  } catch {
+    errors++;
+  }
+
+  let dimmsCount = 0;
+  let dimmsOk = true;
+  try {
+    const script = `@(Get-CimInstance Win32_PhysicalMemory | Select-Object Status) | ConvertTo-Json -Compress`;
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const { stdout } = await execAsync(
+      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+      { windowsHide: true, timeout: 6000 }
+    );
+    if (stdout && stdout.trim()) {
+      const parsed = JSON.parse(stdout.trim());
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      dimmsCount = arr.length;
+      dimmsOk = arr.every(d => !d?.Status || String(d.Status).toUpperCase() === 'OK');
+    }
+  } catch {}
+
+  const durationMs = Math.max(1, Date.now() - start);
+  const status = errors === 0 && dimmsOk ? 'Good' : 'Attention';
+  return {
+    ok: errors === 0 && dimmsOk,
+    status,
+    testedMb,
+    errors,
+    durationMs,
+    dimmsCount,
+    dimmsOk,
+  };
+});
+
+ipcMain.handle('health:quick-cleanup', async (_event, options = {}) => {
+  const opts = {
+    userTemp: options?.userTemp !== false,
+    windowsTemp: options?.windowsTemp !== false,
+    shaderCache: Boolean(options?.shaderCache),
+    recycleBin: Boolean(options?.recycleBin),
+  };
+  let freedBytes = 0;
+  let remainingReleasableBytes = 0;
+
+  try {
+    const userTemp = os.tmpdir();
+    if (userTemp && fs.existsSync(userTemp)) {
+      if (opts.userTemp) freedBytes += cleanDirFilesSafe(userTemp);
+      remainingReleasableBytes += scanDirBytesSafe(userTemp);
+    }
+  } catch {}
+
+  const winTemp = 'C:\\Windows\\Temp';
+  try {
+    if (fs.existsSync(winTemp) && winTemp.toLowerCase() !== (os.tmpdir() || '').toLowerCase()) {
+      if (opts.windowsTemp) freedBytes += cleanDirFilesSafe(winTemp);
+      remainingReleasableBytes += scanDirBytesSafe(winTemp);
+    }
+  } catch {}
+
+  if (opts.shaderCache) {
+    const dxCache = path.join(os.homedir(), 'AppData', 'Local', 'D3DSCache');
+    try {
+      if (fs.existsSync(dxCache)) freedBytes += cleanDirFilesSafe(dxCache);
+    } catch {}
+  }
+
+  if (opts.recycleBin) {
+    try {
+      await execAsync(
+        'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"',
+        { windowsHide: true, timeout: 10000 }
+      );
+    } catch {}
+  }
+
+  return { ok: true, freedBytes, remainingReleasableBytes };
+});
+
+ipcMain.handle('health:open-advanced-cleanup', async () => {
+  try {
+    const errMsg = await shell.openPath('C:\\Windows\\System32\\cleanmgr.exe');
+    if (errMsg) return { ok: false, error: userError('NH-CLN01', 'Could not open Windows Disk Cleanup.') };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: userError('NH-CLN01', 'Could not open Windows Disk Cleanup.') };
+  }
+});
+
 ipcMain.handle('nitro:set-overrides', async (_event, overrides) => {
   if (!overrides || typeof overrides !== 'object') throw new Error('Invalid overrides');
   return service.setOverrides(overrides);
@@ -613,7 +993,7 @@ ipcMain.handle('nitro:install-service', async () => {
   if (!fs.existsSync(exePath)) {
     const msg = `Service binary not found at ${exePath}`;
     addDebugLog('Error', 'Electron', msg);
-    return { ok: false, error: msg };
+    return { ok: false, error: userError('NH-SVC01', 'Hardware service files are missing. Please reinstall Nitro Hub.') };
   }
   addDebugLog('Information', 'Electron', `Registering NitroHubService -> ${exePath}`);
   await execFileAsync('sc.exe', ['stop', 'NitroHubService'], { windowsHide: true }).catch(() => {});
@@ -635,7 +1015,7 @@ ipcMain.handle('nitro:install-service', async () => {
     return { ok: true };
   } catch (err) {
     addDebugLog('Error', 'Electron', `Service install failed: ${err.message}`);
-    return { ok: false, error: err.message };
+    return { ok: false, error: userError('NH-SVC03', 'Could not install the background service. Try running as Administrator.') };
   }
 });
 
@@ -691,6 +1071,8 @@ ipcMain.on('launch-nvidia', () => {
 
 ipcMain.handle('check-windows-updates', async () => {
   const script = `
+    $ErrorActionPreference = 'Stop'
+    $ProgressPreference = 'SilentlyContinue'
     try {
       $sess = New-Object -ComObject Microsoft.Update.Session
       $searcher = $sess.CreateUpdateSearcher()
@@ -707,13 +1089,21 @@ ipcMain.handle('check-windows-updates', async () => {
   `;
   try {
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    const { stdout } = await execAsync(
-      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
-      { windowsHide: true, timeout: 25000 }
+    const { stdout } = await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', encoded],
+      { windowsHide: true, timeout: 60000 }
     );
-    return stdout ? JSON.parse(stdout) : { count: 0, updates: [], error: 'No response' };
+    return stdout && stdout.trim() ? JSON.parse(stdout.trim()) : { count: 0, updates: [], error: 'No response from Windows Update' };
   } catch (e) {
-    return { count: 0, updates: [], error: e.message };
+    const rawOut = String(e?.stdout || '').trim();
+    if (rawOut.startsWith('{')) {
+      try { return JSON.parse(rawOut); } catch {}
+    }
+    const friendly = e?.killed || e?.signal === 'SIGTERM'
+      ? userError('NH-WU01', 'Windows Update took too long to respond. Please try again.')
+      : userError('NH-WU02', 'Could not check for Windows Updates right now.');
+    return { count: 0, updates: [], error: friendly };
   }
 });
 
@@ -750,10 +1140,10 @@ ipcMain.handle('get-sense-key-override', async () => {
   try {
     const res = await service.getSenseKeyOverride();
     const enabled = Boolean(prefEnabled || res?.enabled);
-    if (enabled) syncSenseKeyHook(true);
+    syncSenseKeyHook();
     return { ok: true, enabled };
   } catch (err) {
-    if (prefEnabled) syncSenseKeyHook(true);
+    syncSenseKeyHook();
     return { ok: prefEnabled, enabled: prefEnabled, error: err.message };
   }
 });
@@ -762,13 +1152,312 @@ ipcMain.handle('set-sense-key-override', async (_event, enabled) => {
   const next = Boolean(enabled);
   const prefs = readPrefs();
   writePrefs({ ...prefs, senseKeyOverride: next });
-  syncSenseKeyHook(next);
+  syncSenseKeyHook(true);
   try {
     await service.setSenseKeyOverride(next, app.getPath('exe'));
     return { ok: true, enabled: next };
   } catch (err) {
     return { ok: true, enabled: next, error: err.message };
   }
+});
+
+const MODE_OSD_COLORS = {
+  Quiet: { color: '#10b981', icon: 'quiet.svg' },
+  Eco: { color: '#22c55e', icon: 'icons8-eco.svg' },
+  Balanced: { color: '#00e5ff', icon: 'balanced.svg' },
+  Performance: { color: '#ff2244', icon: 'icons8-performance.svg' },
+  Turbo: { color: '#ff0055', icon: 'turbo.svg' },
+};
+
+const osdIconCache = new Map();
+function getOsdIconSvg(filename) {
+  if (!filename) return '';
+  if (osdIconCache.has(filename)) return osdIconCache.get(filename);
+  const dir = app.isPackaged ? path.join(process.resourcesPath, 'icons') : path.join(__dirname, 'icons');
+  const full = path.join(dir, filename);
+  let svg = '';
+  try {
+    svg = fs.readFileSync(full, 'utf8')
+      .replace(/<\?xml[^>]*\?>/i, '')
+      .replace(/stop-color="#000000"/gi, 'stop-color="currentColor"')
+      .replace(/stop-color="#ffffff"/gi, 'stop-color="#ffffff" stop-opacity="0.22"')
+      .replace(/<svg\b([^>]*)>/i, (_m, attrs) => {
+        const cleaned = attrs
+          .replace(/\s+(width|height)="[^"]*"/gi, '')
+          .trim();
+        return `<svg ${cleaned} width="100%" height="100%" fill="currentColor">`;
+      });
+  } catch {}
+  osdIconCache.set(filename, svg);
+  return svg;
+}
+
+function escapeOsdHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildOsdHtml({ heading, title, iconColor, iconSvg }, themeState) {
+  const hasHeading = typeof heading === 'string' ? heading.trim().length > 0 : Boolean(heading);
+  const safeHeading = hasHeading ? escapeOsdHtml(heading) : '';
+  const safeTitle = escapeOsdHtml(title || 'Balanced');
+  const isCyber = Boolean(themeState?.isCyberpunk || themeState?.isGlitch);
+  const accent = escapeOsdHtml(themeState?.accent || (isCyber ? '#fcee09' : iconColor));
+  const secondary = escapeOsdHtml(themeState?.secondaryAccent || (isCyber ? '#ff003c' : iconColor));
+
+  if (isCyber) {
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+      *{box-sizing:border-box;margin:0;padding:0}
+      html,body{width:100%;height:100%;background:transparent;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;-webkit-font-smoothing:antialiased}
+      .wrap{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:8px}
+      .card{
+        position:relative;width:248px;height:64px;padding:10px 16px;
+        background:rgba(6,6,10,0.98);
+        border:1.5px solid ${accent};
+        clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+        box-shadow:0 0 18px ${accent}33, 2px 0 0 ${secondary}99;
+        display:flex;flex-direction:column;justify-content:center;
+        animation:cyber-in 240ms steps(3,end) both;
+      }
+      .card.out{
+        animation:cyber-out 220ms steps(3,end) forwards !important;
+      }
+      .scan{
+        position:absolute;inset:0;pointer-events:none;opacity:0.22;
+        background:repeating-linear-gradient(to bottom,transparent 0,transparent 2px,rgba(255,255,255,0.06) 2px,rgba(255,255,255,0.06) 4px);
+      }
+      .top{font-size:10px;letter-spacing:0.18em;color:${secondary};font-weight:700;margin-bottom:4px;text-transform:uppercase;line-height:1}
+      .row{display:flex;align-items:center;gap:12px}
+      .ico{width:22px;height:22px;color:${iconColor};flex-shrink:0;display:flex;align-items:center;justify-content:center}
+      .title{font-size:16px;font-weight:800;letter-spacing:0.08em;color:#ffffff;text-transform:uppercase;text-shadow:2px 0 0 ${secondary},-2px 0 0 ${accent};line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:cyber-txt 360ms steps(2,end) 1}
+      .bar{height:2px;margin-top:6px;background:linear-gradient(90deg,${secondary} 0%,${accent} 100%)}
+      @keyframes cyber-in{
+        0%{opacity:0;transform:translateY(16px) skewX(-10deg) scale(0.92);filter:drop-shadow(4px 0 0 ${secondary})}
+        45%{opacity:1;transform:translateY(-3px) skewX(6deg) scale(1.02);filter:drop-shadow(-4px 0 0 ${accent})}
+        100%{opacity:1;transform:translateY(0) skewX(0) scale(1);filter:none}
+      }
+      @keyframes cyber-out{
+        0%{opacity:1;transform:translate(0,0) skewX(0)}
+        35%{opacity:0.85;transform:translate(-6px,2px) skewX(8deg);filter:drop-shadow(4px 0 0 ${secondary})}
+        70%{opacity:0.4;transform:translate(6px,6px) skewX(-10deg);filter:drop-shadow(-4px 0 0 ${accent})}
+        100%{opacity:0;transform:translateY(14px) scale(0.9)}
+      }
+      @keyframes cyber-txt{0%{transform:translate(-3px,0)}40%{transform:translate(3px,-1px)}75%{transform:translate(-2px,1px)}100%{transform:translate(0,0)}}
+    </style></head><body>
+      <div class="wrap"><div id="osd" class="card">
+        <div class="scan"></div>
+        ${hasHeading ? `<div class="top">// ${safeHeading}</div>` : ''}
+        <div class="row">
+          <div class="ico" style="color:${iconColor}">${iconSvg}</div>
+          <div class="title">${safeTitle}</div>
+        </div>
+        <div class="bar"></div>
+      </div></div>
+    </body></html>`;
+  }
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{width:100%;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+    .wrap{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:8px}
+    .card{
+      position:relative;width:248px;height:64px;padding:12px 16px;border-radius:12px;
+      background:#161920;
+      border:1px solid rgba(255,255,255,0.09);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 28px rgba(0,0,0,0.5);
+      display:flex;align-items:center;gap:12px;
+      animation:acrylic-in 240ms cubic-bezier(0.22,1,0.36,1) both;
+    }
+    .card.out{
+      animation:acrylic-out 200ms cubic-bezier(0.4,0,1,1) forwards !important;
+    }
+    .rail{
+      position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 2px 2px 0;
+    }
+    .ico{
+      width:24px;height:24px;margin-left:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+    }
+    .meta{min-width:0;display:flex;flex-direction:column;gap:2px}
+    .kicker{font-size:11px;font-weight:400;line-height:1.1;color:#94a3b8}
+    .title{font-size:15px;font-weight:600;line-height:1.15;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    @keyframes acrylic-in{
+      from{opacity:0;transform:translateY(24px) scale(0.86)}
+      to{opacity:1;transform:translateY(0) scale(1)}
+    }
+    @keyframes acrylic-out{
+      from{opacity:1;transform:translateY(0) scale(1)}
+      to{opacity:0;transform:translateY(20px) scale(0.84)}
+    }
+  </style></head><body>
+    <div class="wrap"><div id="osd" class="card">
+      <div class="rail" style="background:${iconColor}"></div>
+      <div class="ico" style="color:${iconColor}">${iconSvg}</div>
+      <div class="meta">
+        ${hasHeading ? `<div class="kicker">${safeHeading}</div>` : ''}
+        <div class="title">${safeTitle}</div>
+      </div>
+    </div></div>
+  </body></html>`;
+}
+
+function positionOsdWindow() {
+  if (!osdWindow || osdWindow.isDestroyed()) return;
+  const width = 340;
+  const height = 104;
+  const display = screen.getPrimaryDisplay();
+  const { bounds, workArea } = display;
+  const taskbarBottomGap = (bounds.y + bounds.height) - (workArea.y + workArea.height);
+  const x = Math.round(workArea.x + (workArea.width - width) / 2);
+  const bottomMargin = taskbarBottomGap > 8 ? 20 : 48;
+  const y = Math.round(workArea.y + workArea.height - height - bottomMargin);
+  osdWindow.setBounds({ x, y, width, height });
+}
+
+function presentOsd({ kind, heading, title, iconColor, iconSvg }) {
+  if (!app.isReady()) return;
+  if (isForegroundFullscreen) {
+    if (osdWindow && !osdWindow.isDestroyed()) osdWindow.hide();
+    return;
+  }
+  if (osdHideTimer) { clearTimeout(osdHideTimer); osdHideTimer = null; }
+  if (osdHideFinishTimer) { clearTimeout(osdHideFinishTimer); osdHideFinishTimer = null; }
+
+  if (!osdWindow || osdWindow.isDestroyed()) {
+    osdWindow = new BrowserWindow({
+      width: 340,
+      height: 104,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      focusable: false,
+      hasShadow: false,
+      show: false,
+      alwaysOnTop: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    osdWindow.setIgnoreMouseEvents(true, { forward: true });
+    osdWindow.on('closed', () => { osdWindow = null; });
+  }
+
+  positionOsdWindow();
+  const topmost = kind === 'mode';
+  osdWindow.setVisibleOnAllWorkspaces(false, { visibleOnFullScreen: false });
+  osdWindow.setAlwaysOnTop(true, topmost ? 'screen-saver' : 'floating');
+
+  const themeState = readPrefs().osdTheme || {};
+  const html = buildOsdHtml({ heading, title, iconColor, iconSvg }, themeState);
+  osdWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).then(() => {
+    if (!osdWindow || osdWindow.isDestroyed()) return;
+    osdWindow.setAlwaysOnTop(true, topmost ? 'screen-saver' : 'floating');
+    osdWindow.showInactive();
+    osdWindow.moveTop();
+  }).catch(() => {});
+
+  osdHideTimer = setTimeout(() => {
+    if (!osdWindow || osdWindow.isDestroyed()) return;
+    osdWindow.webContents.executeJavaScript('document.getElementById("osd")?.classList.add("out")').catch(() => {});
+    osdHideFinishTimer = setTimeout(() => {
+      if (osdWindow && !osdWindow.isDestroyed()) osdWindow.hide();
+    }, 240);
+  }, 1750);
+}
+
+function showModeOsd({ mode, unavailable } = {}) {
+  const meta = MODE_OSD_COLORS[mode] || MODE_OSD_COLORS.Balanced;
+  const themeState = readPrefs().osdTheme || {};
+  const isCyber = Boolean(themeState?.isCyberpunk || themeState?.isGlitch);
+  presentOsd({
+    kind: 'mode',
+    heading: isCyber ? 'OPERATING_MODE' : 'Operating mode',
+    title: unavailable ? `${mode || 'Turbo'} (AC Only)` : (mode || 'Balanced'),
+    iconColor: unavailable ? '#f59e0b' : meta.color,
+    iconSvg: getOsdIconSvg(meta.icon),
+  });
+}
+
+function showLockOsd({ key, on } = {}) {
+  const labelMap = { CAPS: 'Caps Lock', NUM: 'Num Lock', SCROLL: 'Scroll Lock', WIN: 'Windows Lock' };
+  const name = labelMap[key] || 'Lock Key';
+  const themeState = readPrefs().osdTheme || {};
+  const isCyber = Boolean(themeState?.isCyberpunk || themeState?.isGlitch);
+  const accent = themeState?.accent || (isCyber ? '#fcee09' : '#00e5ff');
+  presentOsd({
+    kind: 'lock',
+    heading: '',
+    title: `${name} ${on ? 'ON' : 'OFF'}`,
+    iconColor: on ? accent : '#64748b',
+    iconSvg: getOsdIconSvg(on ? 'lock.svg' : 'unlock.svg'),
+  });
+}
+
+async function cycleOperatingMode() {
+  let snap = latestSnapshot;
+  if (!snap) {
+    try { snap = await service.getSnapshot(); latestSnapshot = snap; } catch {}
+  }
+  const supported = snap?.capabilities?.operatingModes?.length
+    ? snap.capabilities.operatingModes
+    : ['Quiet', 'Balanced', 'Performance'];
+  const powerLimit = snap?.latest?.powerLimit || 'None';
+  const allowed = powerLimit === 'None'
+    ? supported
+    : powerLimit === 'Battery'
+    ? supported.filter(m => ['Eco', 'Quiet', 'Balanced'].includes(m))
+    : supported.filter(m => ['Quiet', 'Balanced'].includes(m));
+  const pool = allowed.length > 0 ? allowed : supported;
+  const current = latestOperatingMode || snap?.latest?.operatingMode || snap?.settings?.profile?.operatingMode || 'Balanced';
+  const idx = pool.indexOf(current);
+  const nextMode = pool[(idx + 1) % pool.length];
+  latestOperatingMode = nextMode;
+  if (latestSnapshot?.latest) latestSnapshot.latest.operatingMode = nextMode;
+  if (latestSnapshot?.settings?.profile) latestSnapshot.settings.profile.operatingMode = nextMode;
+  updateTrayMenu();
+  showModeOsd({ mode: nextMode, powerLimit });
+  try {
+    const curProfile = snap?.settings?.profile || { mode: 'Auto', operatingMode: nextMode };
+    await service.setProfile({ ...curProfile, operatingMode: nextMode });
+  } catch {}
+}
+
+ipcMain.handle('get-hotkey-config', () => {
+  const prefs = readPrefs();
+  return {
+    ok: true,
+    modeSwitchHotkeyEnabled: prefs.modeSwitchHotkeyEnabled !== false,
+    lockKeysOsdEnabled: prefs.lockKeysOsdEnabled !== false,
+    senseKeySingleAction: prefs.senseKeySingleAction === 'cycle' ? 'cycle' : 'open',
+  };
+});
+
+ipcMain.handle('set-hotkey-config', (_event, payload = {}) => {
+  const prefs = readPrefs();
+  const modeSwitchHotkeyEnabled = typeof payload.modeSwitchHotkeyEnabled === 'boolean'
+    ? payload.modeSwitchHotkeyEnabled
+    : prefs.modeSwitchHotkeyEnabled !== false;
+  const lockKeysOsdEnabled = typeof payload.lockKeysOsdEnabled === 'boolean'
+    ? payload.lockKeysOsdEnabled
+    : prefs.lockKeysOsdEnabled !== false;
+  const senseKeySingleAction = payload.senseKeySingleAction === 'cycle' ? 'cycle' : 'open';
+  writePrefs({ ...prefs, modeSwitchHotkeyEnabled, lockKeysOsdEnabled, senseKeySingleAction });
+  syncSenseKeyHook();
+  return { ok: true, modeSwitchHotkeyEnabled, lockKeysOsdEnabled, senseKeySingleAction };
+});
+
+ipcMain.handle('osd:set-theme', (_event, themeState = {}) => {
+  const prefs = readPrefs();
+  writePrefs({ ...prefs, osdTheme: themeState });
+  return { ok: true };
 });
 
 let displayTaskQueue = Promise.resolve();
@@ -874,6 +1563,41 @@ ipcMain.handle('set-refresh-rate-config', async (_event, payload) => {
   return { ok: true, enabled: nextEnabled, batteryRefreshHz: nextHz };
 });
 
+async function applyBluelightShield(enabled, level) {
+  const exe = getServiceExePath();
+  if (!fs.existsSync(exe)) return { ok: false, error: userError('NH-SVC01', 'Hardware service files are missing. Please reinstall Nitro Hub.') };
+  const pct = enabled ? Math.max(0, Math.min(80, Math.round(Number(level) || 35))) : 0;
+  try {
+    const { stdout } = await execFileAsync(exe, ['--bluelight', String(pct)], {
+      windowsHide: true,
+      timeout: 5000,
+    });
+    return { ok: !String(stdout || '').startsWith('FAIL'), appliedPercent: pct };
+  } catch {
+    return { ok: false, error: userError('NH-BLS01', 'Could not adjust Bluelight Shield on this display.') };
+  }
+}
+
+ipcMain.handle('get-bluelight-config', async () => {
+  const prefs = readPrefs();
+  return {
+    ok: true,
+    enabled: Boolean(prefs.bluelightEnabled),
+    level: Number.isFinite(Number(prefs.bluelightLevel)) ? Number(prefs.bluelightLevel) : 35,
+  };
+});
+
+ipcMain.handle('set-bluelight-config', async (_event, payload = {}) => {
+  const prefs = readPrefs();
+  const nextEnabled = typeof payload.enabled === 'boolean' ? payload.enabled : Boolean(prefs.bluelightEnabled);
+  const nextLevel = Number.isFinite(Number(payload.level))
+    ? Math.max(10, Math.min(80, Math.round(Number(payload.level))))
+    : (Number.isFinite(Number(prefs.bluelightLevel)) ? Number(prefs.bluelightLevel) : 35);
+  writePrefs({ ...prefs, bluelightEnabled: nextEnabled, bluelightLevel: nextLevel });
+  const res = await applyBluelightShield(nextEnabled, nextLevel);
+  return { ok: res.ok !== false, enabled: nextEnabled, level: nextLevel, error: res.error };
+});
+
 const SUB_PROCESSOR = '54533251-82be-4824-96c1-47b60b740d00';
 const PERF_BOOST_MODE = 'be337238-0d82-4146-a960-4f3749d470c7';
 
@@ -902,8 +1626,8 @@ ipcMain.handle('set-cpu-boost-config', async (_event, disabled) => {
   try {
     await applyCpuBoostDisabled(next);
     return { ok: true, disabled: next };
-  } catch (err) {
-    return { ok: false, disabled: next, error: err.message };
+  } catch {
+    return { ok: false, disabled: next, error: userError('NH-CPU01', 'Could not change the processor boost setting.') };
   }
 });
 
@@ -1327,8 +2051,8 @@ ipcMain.handle('scan-installed-games', async () => {
       })
     );
     return { ok: true, games };
-  } catch (err) {
-    return { ok: false, games: [], error: err.message };
+  } catch {
+    return { ok: false, games: [], error: userError('NH-GAME01', 'Could not scan installed games right now.') };
   }
 });
 
@@ -1336,14 +2060,25 @@ ipcMain.handle('get-system-specs', async () => {
   const totalRamGb = Math.round(os.totalmem() / (1024 * 1024 * 1024));
   let totalStorageGb = null;
   let windowsName = `Windows ${os.release()}`;
+  let serialNumber = null;
+  let biosVersion = null;
+  let model = null;
   try {
     const script = `
       $os = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
+      $bios = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue | Select-Object SerialNumber, SMBIOSBIOSVersion
+      $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue | Select-Object Model
       $diskBytes = (Get-CimInstance Win32_DiskDrive -ErrorAction SilentlyContinue | Measure-Object -Property Size -Sum).Sum
       if (-not $diskBytes) {
         $diskBytes = (Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction SilentlyContinue | Measure-Object -Property Size -Sum).Sum
       }
-      @{ os = $os; diskBytes = $diskBytes } | ConvertTo-Json -Compress
+      @{
+        os = $os
+        diskBytes = $diskBytes
+        serial = $bios.SerialNumber
+        bios = $bios.SMBIOSBIOSVersion
+        model = $cs.Model
+      } | ConvertTo-Json -Compress
     `;
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
     const { stdout } = await execAsync(
@@ -1354,9 +2089,12 @@ ipcMain.handle('get-system-specs', async () => {
       const parsed = JSON.parse(stdout.trim());
       if (parsed.os) windowsName = String(parsed.os).replace(/^Microsoft\s+/i, '').trim();
       if (parsed.diskBytes > 0) totalStorageGb = Math.round(parsed.diskBytes / 1000000000);
+      if (parsed.serial) serialNumber = String(parsed.serial).trim() || null;
+      if (parsed.bios) biosVersion = String(parsed.bios).trim() || null;
+      if (parsed.model) model = String(parsed.model).trim() || null;
     }
   } catch {}
-  return { totalRamGb, totalStorageGb, windowsName };
+  return { totalRamGb, totalStorageGb, windowsName, serialNumber, biosVersion, model };
 });
 
 function compareSemver(a, b) {
@@ -1403,8 +2141,8 @@ async function checkAppUpdate({ notify = false } = {}) {
       notif.show();
     }
     return result;
-  } catch (err) {
-    return { ok: false, currentVersion, error: err.message };
+  } catch {
+    return { ok: false, currentVersion, error: userError('NH-UP01', 'Could not check for app updates. Check your internet connection.') };
   }
 }
 
@@ -1441,12 +2179,74 @@ ipcMain.handle('hackbgrt-check-update', async () => {
       updateAvailable,
       releaseUrl: data.html_url || 'https://github.com/Metabolix/HackBGRT/releases/latest',
     };
-  } catch (err) {
-    return { ok: false, currentVersion, error: err.message };
+  } catch {
+    return { ok: false, currentVersion, error: userError('NH-BGRT04', 'Could not check for HackBGRT updates.') };
   }
 });
 
+async function checkBitLockerStatus() {
+  try {
+    const script = `
+      $ErrorActionPreference = 'SilentlyContinue'
+      $vols = @(Get-BitLockerVolume | Where-Object { $_.ProtectionStatus -eq 'On' -or $_.ProtectionStatus -eq 1 })
+      if ($vols.Count -gt 0) {
+        $letters = @($vols | ForEach-Object { $_.MountPoint })
+        @{ enabled = $true; volumes = $letters } | ConvertTo-Json -Compress
+        exit 0
+      }
+      $bde = & manage-bde -status 2>$null | Out-String
+      if ($bde -match 'Protection On') {
+        @{ enabled = $true; volumes = @('System') } | ConvertTo-Json -Compress
+        exit 0
+      }
+      @{ enabled = $false; volumes = @() } | ConvertTo-Json -Compress
+    `;
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const { stdout } = await execAsync(
+      `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+      { windowsHide: true, timeout: 8000 }
+    );
+    if (stdout && stdout.trim()) {
+      const parsed = JSON.parse(stdout.trim());
+      return { enabled: Boolean(parsed.enabled), volumes: Array.isArray(parsed.volumes) ? parsed.volumes : [] };
+    }
+  } catch {}
+  return { enabled: false, volumes: [] };
+}
+
+function getRecommendedBootLogoSize() {
+  try {
+    const disp = screen.getPrimaryDisplay();
+    const sf = disp.scaleFactor || 1;
+    const w = Math.round((disp.size?.width || 1920) * sf);
+    const h = Math.round((disp.size?.height || 1080) * sf);
+    return `${w}×${h}`;
+  } catch {
+    return '1920×1080';
+  }
+}
+
+function stageHackbgrtWorkDir(splashBmpBuffer = null) {
+  const srcDir = getHackbgrtDir();
+  const setupExe = path.join(srcDir, 'setup.exe');
+  if (!fs.existsSync(setupExe)) {
+    return { ok: false, msg: userError('NH-BGRT01', 'Boot logo tool files are missing. Please reinstall Nitro Hub.') };
+  }
+  const workDir = path.join(app.getPath('temp'), 'nitro-hub-hackbgrt');
+  if (fs.existsSync(workDir)) fs.rmSync(workDir, { recursive: true, force: true });
+  fs.mkdirSync(workDir, { recursive: true });
+  fs.cpSync(srcDir, workDir, { recursive: true });
+  if (splashBmpBuffer) {
+    fs.writeFileSync(path.join(workDir, 'splash.bmp'), splashBmpBuffer);
+  }
+  return { ok: true, workDir };
+}
+
 ipcMain.handle('hackbgrt-status', async () => {
+  const [bitlocker, recommendedSize] = await Promise.all([
+    checkBitLockerStatus(),
+    Promise.resolve(getRecommendedBootLogoSize()),
+  ]);
   // Prefer NitroHubService (runs as LocalSystem, reads EFI partition with zero UAC prompt)
   try {
     const svcRes = await service.getHackbgrtStatus();
@@ -1456,6 +2256,9 @@ ipcMain.handle('hackbgrt-status', async () => {
         bgrtEntry: Boolean(svcRes.bgrtEntry),
         hasSplash: Boolean(svcRes.hasSplash),
         splashDataUrl: svcRes.splashBase64 ? `data:image/bmp;base64,${svcRes.splashBase64}` : null,
+        bitlockerEnabled: bitlocker.enabled,
+        bitlockerVolumes: bitlocker.volumes,
+        recommendedSize,
         error: svcRes.error || null,
       };
     }
@@ -1507,33 +2310,51 @@ $out | ConvertTo-Json -Compress
       bgrtEntry: Boolean(parsed.bgrtEntry),
       hasSplash: Boolean(parsed.hasSplash),
       splashDataUrl: parsed.splashBase64 ? `data:image/bmp;base64,${parsed.splashBase64}` : null,
+      bitlockerEnabled: bitlocker.enabled,
+      bitlockerVolumes: bitlocker.volumes,
+      recommendedSize,
       error: parsed.error || null,
     };
   } catch (err) {
-    return { installed: false, hasSplash: false, error: err.message };
+    return {
+      installed: false,
+      hasSplash: false,
+      bitlockerEnabled: bitlocker.enabled,
+      bitlockerVolumes: bitlocker.volumes,
+      recommendedSize,
+      error: err.message,
+    };
   }
 });
 
 ipcMain.handle('install-hackbgrt', async () => {
-  const srcDir = getHackbgrtDir();
-  const setupExe = path.join(srcDir, 'setup.exe');
-  if (!fs.existsSync(setupExe)) {
-    return { ok: false, msg: 'HackBGRT setup files not found in the app bundle.' };
+  const bitlocker = await checkBitLockerStatus();
+  if (bitlocker.enabled) {
+    return {
+      ok: false,
+      bitlockerBlocked: true,
+      msg: 'BitLocker is enabled on your drive. Disable BitLocker before installing HackBGRT.',
+    };
   }
-  const workDir = path.join(app.getPath('temp'), 'nitro-hub-hackbgrt');
   try {
-    if (fs.existsSync(workDir)) fs.rmSync(workDir, { recursive: true, force: true });
-    fs.mkdirSync(workDir, { recursive: true });
-    fs.cpSync(srcDir, workDir, { recursive: true });
-    await execAsync(
-      `powershell -NonInteractive -Command "Start-Process '${workDir}\\setup.exe' -Verb RunAs -Wait -WorkingDirectory '${workDir}'"`,
-      { timeout: 120000 }
-    );
-    return { ok: true, msg: 'HackBGRT setup completed. Now try applying your boot logo.' };
-  } catch (err) {
-    if (err.message?.includes('canceled') || err.message?.includes('cancelled'))
-      return { ok: false, msg: 'Setup was cancelled or UAC was denied.' };
-    return { ok: false, msg: `Install error: ${err.message}` };
+    const staged = stageHackbgrtWorkDir();
+    if (!staged.ok) return staged;
+    const svcRes = await service.installHackbgrt(staged.workDir).catch(() => null);
+    if (svcRes) return svcRes;
+    return { ok: false, msg: userError('NH-SVC02', 'Hardware service is not responding. Try restarting Nitro Hub.') };
+  } catch {
+    return { ok: false, msg: userError('NH-BGRT02', 'Could not install the boot logo tool.') };
+  }
+});
+
+ipcMain.handle('uninstall-hackbgrt', async () => {
+  try {
+    const staged = stageHackbgrtWorkDir();
+    const svcRes = await service.uninstallHackbgrt(staged.ok ? staged.workDir : null).catch(() => null);
+    if (svcRes) return svcRes;
+    return { ok: false, msg: userError('NH-SVC02', 'Hardware service is not responding. Try restarting Nitro Hub.') };
+  } catch {
+    return { ok: false, msg: userError('NH-BGRT03', 'Could not remove the custom boot logo.') };
   }
 });
 
@@ -1578,18 +2399,28 @@ function encodeNativeImageToBmp24(img) {
 
 ipcMain.handle('hackbgrt-apply', async (_event, payload) => {
   try {
+    const bitlocker = await checkBitLockerStatus();
+    if (bitlocker.enabled) {
+      return {
+        ok: false,
+        bitlockerBlocked: true,
+        msg: 'BitLocker is enabled on your drive. Disable BitLocker before applying a custom boot logo.',
+      };
+    }
+
+    let bmpBuf = null;
     let img = null;
     if (payload && typeof payload === 'object' && typeof payload.dataBase64 === 'string') {
       const rawBuf = Buffer.from(payload.dataBase64, 'base64');
       if (rawBuf.length === 0 || rawBuf.length > 25 * 1024 * 1024) {
         return { ok: false, msg: 'Invalid image file size.' };
       }
-      // If already an uncompressed 24-bit BMP, send directly to service
+      // If already an uncompressed 24-bit BMP, use directly
       if (rawBuf.length >= 54 && rawBuf[0] === 0x42 && rawBuf[1] === 0x4d && rawBuf.readUInt16LE(28) === 24 && rawBuf.readUInt32LE(30) === 0) {
-        const svcRes = await service.applyHackbgrtSplash(rawBuf.toString('base64'));
-        return svcRes || { ok: false, msg: 'Hardware service did not respond.' };
+        bmpBuf = rawBuf;
+      } else {
+        img = nativeImage.createFromBuffer(rawBuf);
       }
-      img = nativeImage.createFromBuffer(rawBuf);
     } else if (typeof payload === 'string' && payload) {
       const resolved = path.resolve(payload);
       const ext = path.extname(resolved).toLowerCase();
@@ -1605,10 +2436,23 @@ ipcMain.handle('hackbgrt-apply', async (_event, payload) => {
       return { ok: false, msg: 'No image data provided.' };
     }
 
-    if (!img || img.isEmpty()) {
-      return { ok: false, msg: 'Could not decode image file.' };
+    if (!bmpBuf) {
+      if (!img || img.isEmpty()) {
+        return { ok: false, msg: 'Could not decode image file.' };
+      }
+      bmpBuf = encodeNativeImageToBmp24(img);
     }
-    const bmpBuf = encodeNativeImageToBmp24(img);
+
+    const status = await service.getHackbgrtStatus().catch(() => null);
+    if (!status?.installed) {
+      const staged = stageHackbgrtWorkDir(bmpBuf);
+      if (!staged.ok) return staged;
+      const instRes = await service.installHackbgrt(staged.workDir).catch(() => null);
+      if (!instRes?.ok) {
+        return instRes || { ok: false, msg: 'Silent HackBGRT installation failed.' };
+      }
+    }
+
     const svcRes = await service.applyHackbgrtSplash(bmpBuf.toString('base64'));
     if (svcRes) return svcRes;
     return { ok: false, msg: 'Hardware service did not respond.' };
@@ -1652,8 +2496,8 @@ function listInstalledThemes() {
 ipcMain.handle('themes:list-installed', async () => {
   try {
     return { ok: true, themes: listInstalledThemes() };
-  } catch (err) {
-    return { ok: false, themes: [], error: err.message };
+  } catch {
+    return { ok: false, themes: [], error: userError('NH-THM02', 'Could not load installed themes.') };
   }
 });
 
@@ -1671,8 +2515,8 @@ ipcMain.handle('themes:browse', async (_event, payload = {}) => {
       .filter(t => t && sanitizeThemeId(t.id) && sanitizeThemeId(t.id) !== 'default' && sanitizeThemeId(t.id) !== 'cyberpunk')
       .map(t => ({ ...t, id: sanitizeThemeId(t.id) }));
     return { ok: true, themes, repoBase: base };
-  } catch (err) {
-    return { ok: false, themes: [], repoBase: base, error: err.message };
+  } catch {
+    return { ok: false, themes: [], repoBase: base, error: userError('NH-THM01', 'Could not load online themes. Check your internet connection.') };
   }
 });
 
@@ -1729,8 +2573,8 @@ ipcMain.handle('themes:download', async (_event, payload = {}) => {
       theme: { ...savedMeta, css: cssText, installed: true, builtIn: false },
       installed: listInstalledThemes(),
     };
-  } catch (err) {
-    return { ok: false, error: err.message };
+  } catch {
+    return { ok: false, error: userError('NH-THM03', 'Could not download this theme right now.') };
   }
 });
 
@@ -1743,8 +2587,8 @@ ipcMain.handle('themes:delete', async (_event, themeId) => {
       fs.rmSync(themeDir, { recursive: true, force: true });
     }
     return { ok: true, installed: listInstalledThemes() };
-  } catch (err) {
-    return { ok: false, error: err.message };
+  } catch {
+    return { ok: false, error: userError('NH-THM04', 'Could not delete this theme.') };
   }
 });
 
@@ -1768,6 +2612,9 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (osdHideTimer) { clearTimeout(osdHideTimer); osdHideTimer = null; }
+  if (osdHideFinishTimer) { clearTimeout(osdHideFinishTimer); osdHideFinishTimer = null; }
+  if (osdWindow && !osdWindow.isDestroyed()) { osdWindow.destroy(); osdWindow = null; }
   if (appWatcherTimer) { clearInterval(appWatcherTimer); appWatcherTimer = null; }
   // NOTE: Do NOT stop the sense-hook here — it must survive app exit
   // so it can re-launch the app when the Nitro Sense key is pressed.

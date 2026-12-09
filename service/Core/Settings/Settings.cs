@@ -28,15 +28,15 @@ public sealed record UiSettings
     public bool AutoDiscoverGames { get; init; } = true;
     public bool PersonalModeSelected { get; init; }
 
-    /// <summary>The notification that says closing the window leaves AcerCrate in the notification area has been shown once.</summary>
+    /// <summary>The notification that says closing the window leaves NitroHub in the notification area has been shown once.</summary>
     public bool TrayHintShown { get; init; }
 
     public bool UseFahrenheit { get; init; }
 
-    /// <summary>The laptop's NitroSense key opens AcerCrate, as it opened NitroSense.</summary>
+    /// <summary>The laptop's NitroSense key opens NitroHub, as it opened NitroSense.</summary>
     public bool OpenWithNitroSenseKey { get; init; } = true;
 
-    /// <summary>Another key or combination that opens AcerCrate from anywhere; null for none.</summary>
+    /// <summary>Another key or combination that opens NitroHub from anywhere; null for none.</summary>
     public KeyShortcut? OpenShortcut { get; init; }
 
     /// <summary>0 = follow Windows, 1 = light, 2 = dark.</summary>
@@ -61,7 +61,7 @@ public sealed record UpdateSettings
     public string? SkippedVersion { get; init; }
 }
 
-/// <summary>Per-user settings, kept by the app in %APPDATA%\AcerCrate.</summary>
+/// <summary>Per-user settings, kept by the app in %APPDATA%\NitroHub.</summary>
 public sealed record UserSettings
 {
     public int Version { get; init; } = 1;
@@ -75,8 +75,8 @@ public sealed record UserSettings
 }
 
 /// <summary>
-/// What the laptop should do, for every user: kept by the AcerCrate service (or the portable app)
-/// in %ProgramData%\AcerCrate and applied from boot, before anyone signs in.
+/// What the laptop should do, for every user: kept by the NitroHub service (or the portable app)
+/// in %ProgramData%\NitroHub and applied from boot, before anyone signs in.
 /// </summary>
 public sealed record MachineSettings
 {
@@ -196,7 +196,7 @@ public sealed class SettingsStore<T>(string path) where T : new()
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // A corrupt file must not stop AcerCrate; keep a copy for inspection and start fresh.
+            // A corrupt file must not stop NitroHub; keep a copy for inspection and start fresh.
             TryBackup();
         }
         return new T();

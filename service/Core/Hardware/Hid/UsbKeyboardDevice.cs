@@ -25,7 +25,7 @@ public sealed class UsbKeyboardDevice : IDisposable
 
     public UsbKeyboardModel Model { get; }
 
-    /// <summary>Which LED each key has; null when AcerCrate has no table for the keyboard.</summary>
+    /// <summary>Which LED each key has; null when NitroHub has no table for the keyboard.</summary>
     public IReadOnlyDictionary<string, int>? Leds { get; }
 
     /// <summary>It has a lighting interface.</summary>

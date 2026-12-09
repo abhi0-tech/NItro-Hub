@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace NitroHub.Core.Updates;
 
-/// <summary>How this copy of AcerCrate was deployed, which decides what an update downloads.</summary>
+/// <summary>How this copy of NitroHub was deployed, which decides what an update downloads.</summary>
 public enum InstallKind
 {
     /// <summary>Installed by setup: updated by running the next setup.</summary>
@@ -43,7 +43,7 @@ public sealed class UpdateVerificationException(VerificationFailure failure, str
 }
 
 /// <summary>
-/// Finds newer AcerCrate releases on GitHub and downloads the matching installer or portable zip, verified
+/// Finds newer NitroHub releases on GitHub and downloads the matching installer or portable zip, verified
 /// against the SHA-256 digest GitHub publishes for every release asset.
 /// </summary>
 public sealed partial class GitHubUpdater(HttpClient http, UpdaterOptions options, ILogger<GitHubUpdater> log)

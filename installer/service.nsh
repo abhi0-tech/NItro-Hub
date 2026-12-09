@@ -11,8 +11,12 @@
 !macro customInstall
   DetailPrint "Installing ${SVC_DISPLAY}..."
 
-  ; Stop & delete any stale registration (upgrade / reinstall path)
+  ; Stop & delete any stale registration and detached hook/app processes (upgrade / reinstall path)
   nsExec::ExecToLog 'sc.exe stop "${SVC_NAME}"'
+  Pop $0
+  nsExec::ExecToLog 'taskkill.exe /F /IM "Nitro Hub.exe" /T'
+  Pop $0
+  nsExec::ExecToLog 'taskkill.exe /F /IM NitroHubService.exe /T'
   Pop $0
   nsExec::ExecToLog 'sc.exe delete "${SVC_NAME}"'
   Pop $0
@@ -57,17 +61,39 @@
   nsExec::ExecToLog 'schtasks.exe /Delete /TN "NitroHubAutoStart" /F'
   Pop $0
 
+  ; Remove all NitroSense / PredatorSense key override hooks (64-bit HKLM)
+  SetRegView 64
+  DeleteRegValue HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\NitroSense.exe" "Debugger"
+  DeleteRegKey /ifempty HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\NitroSense.exe"
+  DeleteRegValue HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\PredatorSense.exe" "Debugger"
+  DeleteRegKey /ifempty HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\PredatorSense.exe"
+  DeleteRegValue HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcerSense.exe" "Debugger"
+  DeleteRegKey /ifempty HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\AcerSense.exe"
+  DeleteRegValue HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\PSLauncher.exe" "Debugger"
+  DeleteRegKey /ifempty HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\PSLauncher.exe"
+  DeleteRegValue HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\NitroSenseLauncher.exe" "Debugger"
+  DeleteRegKey /ifempty HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\NitroSenseLauncher.exe"
+  DeleteRegValue HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\PredatorSenseLauncher.exe" "Debugger"
+  DeleteRegKey /ifempty HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\PredatorSenseLauncher.exe"
+  DeleteRegKey HKLM "SOFTWARE\NitroHub"
+  SetRegView lastused
+
   ; Stop the service gracefully
   nsExec::ExecToLog 'sc.exe stop "${SVC_NAME}"'
   Pop $0
   Sleep 2000
+
+  ; Kill any detached --sense-hook user-session processes so key hooks stop immediately
+  nsExec::ExecToLog 'taskkill.exe /F /IM NitroHubService.exe /T'
+  Pop $0
 
   ; Remove the SCM registration
   nsExec::ExecToLog 'sc.exe delete "${SVC_NAME}"'
   Pop $0
   DetailPrint "sc delete exit code: $0"
 
-  ; Wipe config, logs and cache from ProgramData.
+  ; Preserve config (settings.json) across uninstall/reinstall; only clear logs & cache.
   ReadEnvStr $R0 "PROGRAMDATA"
-  RMDir /r "$R0\NitroHub"
+  RMDir /r "$R0\NitroHub\logs"
+  RMDir /r "$R0\NitroHub\cache"
 !macroend

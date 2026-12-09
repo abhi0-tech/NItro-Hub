@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using NitroHub.Core.Control;
 using NitroHub.Core.Hardware;
 using NitroHub.Core.Monitoring;
 
@@ -17,6 +18,7 @@ public sealed partial class HubEngine
     private readonly Queue<(DateTime Time, FirmwareEvent Event)> _recentEvents = new();
     private readonly Queue<(DateTime Time, string Note)> _recentSensorNotes = new();
     private IFirmwareEvents? _events;
+    private bool? _lastWindowsKey;
 
     public event EventHandler? SenseKeyPressed;
 
@@ -100,7 +102,22 @@ public sealed partial class HubEngine
             SenseKeyPressed?.Invoke(this, EventArgs.Empty);
         if (firmwareEvent.Kind == FirmwareEventKind.BatteryBoost)
             _controller?.OnBatteryBoostEvent();
+        if (firmwareEvent.Kind == FirmwareEventKind.Hotkey && _capabilities.Keyboard.WindowsKey)
+            ObserveWork(CheckWindowsKeyChangedAsync(), "windows key");
         _powerService?.OnFirmwareEvent(firmwareEvent);
+    }
+
+    private async Task CheckWindowsKeyChangedAsync()
+    {
+        if (!_capabilities.Keyboard.WindowsKey)
+            return;
+        _lastWindowsKey ??= _keyboardAtStart?.WindowsKey;
+        var state = await ReadKeyboardAsync(CancellationToken.None).ConfigureAwait(false);
+        if (state?.WindowsKey is not { } winKey)
+            return;
+        if (_lastWindowsKey is { } prev && prev != winKey)
+            OnNotice(new ControlNotice(NoticeKind.WindowsKeyToggled, winKey ? "Unlocked" : "Locked"));
+        _lastWindowsKey = winKey;
     }
 
     private void StopFirmwareEvents()
