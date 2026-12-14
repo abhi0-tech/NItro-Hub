@@ -45,7 +45,8 @@ https://discord.gg/HjNtGhg5DA
 ## Screenshots
 - Homepage
 
-<img width="1919" height="1009" alt="image" src="https://github.com/user-attachments/assets/f049acc2-f011-428f-ae75-761d7d940550" />
+<img width="1919" height="1016" alt="image" src="https://github.com/user-attachments/assets/c119a94a-e6ab-4368-b8d5-5fa495403e89" />
+
 
 ---
 
